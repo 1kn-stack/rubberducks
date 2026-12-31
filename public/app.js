@@ -1,0 +1,716 @@
+// 러버덕스 운영실. 자료는 Firestore에 있고(연결은 cloud.js, 권한은 firestore.rules), 화면은 상태 S와 자료 D로 다시 그린다.
+{
+const { parseBoxscores, parseSchedule, XB, XP, norm, same, hash, boxDoc, boxId, fromFile, SK, readRows, writeRows, pair, gone, mergeRows } = Gameone;
+const US = 'RubberDucks', $ = q => document.querySelector(q), app = $('#app');
+const POS = ['P', 'C', '1B', '2B', '3B', 'SS', 'LF', 'CF', 'RF'];
+const KP = { P: '투수', C: '포수', '1B': '1루수', '2B': '2루수', '3B': '3루수', SS: '유격수', LF: '좌익수', CF: '중견수', RF: '우익수', DH: '지명타자', EH: '10번 타자' };
+const XY = { P: [50, 62], C: [50, 90], '1B': [85, 61], '2B': [67, 42], '3B': [15, 61], SS: [33, 42], LF: [15, 21], CF: [50, 11], RF: [85, 21], DH: [14, 90], EH: [14, 90] };
+// 게임원에서 쓰는 북마크 버튼. 보고 있는 화면의 박스스코어나 일정표 글만 담아 복사한다.
+const MARK = "javascript:(()=>{const k='rdbox',b=JSON.parse(localStorage.getItem(k)||'{}'),W=(document.querySelector('#subFrame')||{}).contentDocument||document,t=W.body.innerText,i=t.search(/^.*\\d\\d\\.\\d\\d\\s*\\(\\d\\d:\\d\\d\\).*\\n+\\s*Team\\s/m),D=/\\d+월\\s*\\d+일\\s*\\(.\\)\\s*\\d+:\\d\\d/;let id=new URLSearchParams(W.location.search).get('game_idx'),x='';if(i>=0){const e=t.indexOf('등록된 사진',i);x=t.slice(i,e<0?undefined:e);id=id||x.slice(0,60)}else{const w=W.createTreeWalker(W.body,4),n=[];let c;while(c=w.nextNode()){const s=c.data.replace(/\\s+/g,' ').trim(),p=c.parentElement;if(s&&p.getClientRects().length&&!/SCRIPT|STYLE/.test(p.tagName))n.push(s)}for(let j=0;j<n.length-1;j++)if(/^\\d+월\\s*\\d+일$/.test(n[j])&&/^\\(.\\)\\s*\\d/.test(n[j+1]))n.splice(j,2,n[j]+n[j+1]);const f=n.findIndex(s=>D.test(s)),l=n.length-1-[...n].reverse().findIndex(s=>D.test(s));if(f>=0){x=n.slice(f,l+14).join('\\n');let h=7;for(const c of x)h=(h*31+c.charCodeAt(0))>>>0;id='s'+h}}if(!x)return alert('게임원 박스스코어나 일정표 화면에서 눌러 주세요.');const cnt=()=>{const a=Object.keys(b),s=a.filter(q=>q[0]=='s').length;return[a.length-s&&'박스스코어 '+(a.length-s)+'경기',s&&'일정표 '+s+'쪽'].filter(Boolean).join(', ')};if(b[id]&&confirm('이미 담은 화면이에요. 담아둔 '+cnt()+'을 모두 비울까요? (취소하면 다시 복사만 해요)')){localStorage.removeItem(k);return}b[id]=x;localStorage.setItem(k,JSON.stringify(b));const a=document.createElement('textarea');a.value=Object.values(b).join('\\n\\n');document.body.append(a);a.select();const ok=document.execCommand('copy');a.remove();const d=document.createElement('div');d.textContent=cnt()+' 담음'+(ok?', 복사 완료':', 복사 실패. 한 번 더 눌러 주세요');d.style.cssText='position:fixed;z-index:99999;top:20px;left:20px;background:rgb(255,212,0);color:black;font:bold 20px sans-serif;padding:14px 22px;border-radius:12px';document.body.append(d);setTimeout(()=>d.remove(),2500)})()";
+const VT = { yes: '참석', no: '불참', maybe: '미정' };
+const TABS = { team: [['game', '경기'], ['rec', '기록'], ['opp', '상대']], staff: [['game', '경기'], ['collect', '취합'], ['line', '라인업'], ['rec', '기록'], ['opp', '상대'], ['man', '선수단'], ['money', '총무']], money: [['game', '경기'], ['collect', '취합'], ['rec', '기록'], ['opp', '상대'], ['man', '선수단'], ['money', '총무']] };
+const D = { players: {}, staff: {}, games: {}, votes: {}, lineups: {}, drafts: {}, box: {}, base: {}, scout: {}, dues: {}, ledger: {}, uniform: {}, members: {} };
+// 로그인한 사람. role: out(로그인 전) new(이름 적기 전) wait(승인 전) team money head
+const ME = { uid: null, nick: '', role: 'out', p: '', name: '', wait: {} };
+const ROLE = { team: '팀원', money: '총무', head: '감독' }, isHead = () => ME.role === 'head', isStaff = () => isHead() || ME.role === 'money', tabsOf = v => TABS[v === 'staff' && !isHead() ? 'money' : v];
+// 역할마다 읽을 수 있는 자료. firestore.rules와 같아야 한다
+const OPEN = ['games'], TEAM = [...OPEN, 'players', 'votes', 'lineups', 'box', 'base', 'scout'], MONEY = [...TEAM, 'staff', 'dues', 'ledger', 'uniform', 'members'], CAN = { out: OPEN, new: OPEN, wait: OPEN, team: TEAM, money: MONEY, head: [...MONEY, 'drafts'] };
+const S = { view: 'staff', tab: 'game', gid: null, me: '', f: {}, sel: null, so: { bat: ['ops', -1], pit: ['outs', -1], rank: ['rk', 1] }, tm: '', rs: 'a', opp: '', bp: '', div: '', ry: '', rl: '', oy: '', ol: '', ed: '', form: '', parsed: null, arm: '', vp: null, seg: { opp: 'sum', rec: 'rank', tm: 'team', game: '1', team: '1', col: '1', money: '1', line: '1' }, cs: 'a', ps: 'a', low: false };
+let db = null, loaded = false;
+
+/* ---------- 화면 문자열: 값은 항상 이스케이프 ---------- */
+class Raw { constructor(s) { this.s = s; } }
+const esc = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+const val = v => v == null || v === false ? '' : Array.isArray(v) ? v.map(val).join('') : v instanceof Raw ? v.s : esc(v);
+const h = (s, ...v) => new Raw(s.reduce((a, x, i) => a + x + (i < v.length ? (typeof v[i] === 'boolean' && x.endsWith('="') ? String(v[i]) : val(v[i])) : ''), ''));
+
+/* ---------- 작은 도구 ---------- */
+const p2 = n => String(n).padStart(2, '0');
+const today = () => { const d = new Date(); return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`; };
+const md = s => `${+s.slice(5, 7)}/${+s.slice(8, 10)}`, dow = s => '일월화수목금토'[new Date(s + 'T00:00').getDay()];
+// 연도가 다른 기록에는 연도를 붙인다
+// 기록의 연도는 시즌이다. 분류(v)에 '26년 일요4부'처럼 연도가 있으면 그 해, 없으면 1, 2월 경기는 앞 시즌으로 본다
+const yr = (d, v) => { const m = /^(\d\d)년/.exec(v || ''); return m ? '20' + m[1] : String(+d.slice(0, 4) - (d.slice(5, 7) < '03')); }, thisY = () => yr(today()), span2 = () => [String(+thisY() - 1), thisY()], yd = d => (d.slice(0, 4) === today().slice(0, 4) ? '' : d.slice(2, 4) + '년 ') + md(d);
+const won = n => Math.round(n).toLocaleString('ko-KR') + '원', f3 = x => isFinite(x) ? (x >= 1 ? x.toFixed(3) : x.toFixed(3).slice(1)) : '-', pc = x => isFinite(x) ? Math.round(x * 100) + '%' : '-';
+const ip = o => Math.floor(o / 3) + ['', '⅓', '⅔'][o % 3], sum = (a, f) => a.reduce((x, y) => x + (+f(y) || 0), 0);
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+let tt; const toast = m => { const t = $('#toast'); t.textContent = m; t.hidden = false; clearTimeout(tt); tt = setTimeout(() => t.hidden = true, 2600); };
+const L = (id, o) => Object.entries(o).map(([k, v]) => ({ id: k, ...v }));
+const list = c => L(0, D[c]);
+
+/* ---------- 저장: 같은 문서는 한 번에 하나씩 ---------- */
+// 경기가 수백 개여도 빠르도록, 한 번 계산한 것은 자료가 바뀔 때까지 다시 쓴다
+let memo = new Map(); const stale = () => { memo = new Map(); }, keep = (k, f) => { if (!memo.has(k)) memo.set(k, f()); return memo.get(k); };
+const q = {};
+function save(path, data) {
+  const [c, id] = path.split('/'); stale();
+  if (data) D[c][id] = data; else delete D[c][id];
+  paint(true);
+  if (!db) return Promise.resolve(true);
+  return q[path] = (q[path] || Promise.resolve()).then(() => data ? db.set(path, data) : db.del(path)).then(() => true)
+    .catch(e => { toast(e && e.code === 'permission-denied' ? '이 내용을 고칠 권한이 없어요.' : '저장하지 못했어요. 연결을 확인해 주세요.'); return false; });
+}
+
+/* ---------- 자료 계산 ---------- */
+const players = () => list('players').filter(p => !p.off).sort((a, b) => a.name.localeCompare(b.name, 'ko'));
+const games = () => list('games').sort((a, b) => (a.d + a.t).localeCompare(b.d + b.t));
+const pn = id => D.players[id]?.name || '(삭제된 선수)';
+const vote = (g, p) => D.votes[g + '__' + p];
+const going = g => players().filter(p => vote(g, p.id)?.v === 'yes');
+const rows = (s, keys) => (s || '').split('\n').filter(Boolean).map(l => { const c = l.split(','), o = {}; keys.forEach((k, i) => o[k] = i < 2 || ['dec', 'pos', 'bip'].includes(k) ? (c[i] || '').trim() : +c[i] || 0); return o; });
+const BK = ['name', 'no', 'G', 'PA', 'AB', 'H', 'D', 'T', 'HR', 'RBI', 'R', 'SB', 'BB', 'HBP', 'K'], PK = ['name', 'no', 'G', 'W', 'L', 'outs', 'BF', 'AB', 'H', 'HR', 'BB', 'HBP', 'K', 'WP', 'R', 'ER'];
+const basesOf = t => list('base').filter(b => same(b.team, t) && b.dates);
+const inBase = (t, date) => basesOf(t).some(b => b.dates.includes(date));
+// 리그 이름은 '에코킹리그 3위 결정전'처럼 덧붙은 말이 있어도 같은 리그로 본다
+const lgOf = s => /에코킹/.test(s || '') ? '에코킹리그' : /에코/.test(s || '') ? '에코리그' : s || '';
+
+const sched = () => keep('sched', () => readRows(D.base.sched?.rows));
+// 한 팀의 기록을 모은다. f = { ys: ['2026', '2027'] 볼 연도, lg: 리그, div: 부문, reg: 1이면 일정표에 있는 정규 경기만(3위 결정전 같은 플레이오프는 일정표에 없다) }. 비우면 전부
+// base는 여러 경기를 미리 합친 기록이라 통째로만 더할 수 있다. 조건에 일부만 맞으면 빼고 left에 경기 수를 센다
+const team = (t, f = {}) => keep(`${t}|${f.ys || ''}|${f.lg || ''}|${f.div || ''}|${f.reg || ''}`, () => sumTeam(t, f));
+function sumTeam(t, f) {
+  const inY = (d, v) => !f.ys || f.ys.includes(yr(d, v)), inL = l => !f.lg || lgOf(l) === f.lg, ok = (d, l, v) => inY(d, v) && inL(l) && (!f.div || f.div.split(', ').includes(v));
+  const boxes = keep('boxes', () => list('box').sort((a, z) => a.d.localeCompare(z.d))).filter(x => x.teams.some(y => same(y.name, t))), boxed = new Set(boxes.map(x => x.d));
+  // 합산 기록에 든 경기의 박스스코어가 모두 들어왔으면 합산 기록 대신 박스스코어로 센다
+  const mine = basesOf(t).filter(b => !b.dates.every(d => boxed.has(d))), use = mine.filter(b => b.dates.every(d => ok(d, b.league, b.div))), left = sum(mine.filter(b => !use.includes(b)), b => b.dates.filter(d => !boxed.has(d) && ok(d, b.league || f.lg, b.div || f.div)).length);
+  const used = (d, opp) => use.some(b => { if (!b.dates.includes(d)) return false; const g = (b.games || '').split('\n').filter(l => l.startsWith(d)); return !g.length || g.some(l => same(l.split(',')[1], opp)); });
+  const bat = {}, pit = {}, res = [], bip = [], divs = new Set(), ys = new Set(), lgs = new Set();
+  const see = (d, l, v) => { ys.add(yr(d, v)); if (inY(d, v) && l) lgs.add(lgOf(l)); if (inY(d, v) && inL(l) && v) divs.add(v); };
+  mine.forEach(b => b.dates.forEach(d => see(d, b.league, b.div)));
+  const add = (o, k, r, keys, y, gm) => { const x = o[k] ||= { name: r.name, no: r.no, G: 0, y: '' }; if (r.no) x.no = r.no; if (y > x.y) x.y = y; x.G += r.G ?? (x.gm === gm ? 0 : 1); x.gm = gm; keys.forEach(y => x[y] = (x[y] || 0) + (r[y] || 0)); };
+  use.forEach(b => {
+    const y = yr([...b.dates].sort().pop(), b.div);
+    rows(b.bat, BK).forEach(r => add(bat, r.name, r, BK.slice(3), y));
+    rows(b.pit, PK).forEach(r => add(pit, r.name, r, PK.slice(3), y));
+    (b.games || '').split('\n').filter(Boolean).forEach(l => { const [d, opp, a, z, r, ff] = l.split(','); res.push({ d, y, opp, us: +a, them: +z, r, ff }); });
+  });
+  boxes.forEach(x => {
+    const i = x.teams.findIndex(y => same(y.name, t));
+    if (f.reg && !sched().some(y => y.d === x.d && y.div === x.div && pair(y, x.teams[0].name, x.teams[1].name))) return;
+    see(x.d, x.league, x.div); if (!ok(x.d, x.league, x.div)) return;
+    const lost = keep('lost', () => sched().filter(y => /^(몰수|기권)/.test(y.st))).some(y => y.d === x.d && pair(y, x.teams[0].name, x.teams[1].name));
+    if (!x.forfeit && !lost) rows(x.teams[i].bat, XB).forEach(r => r.bip && r.bip.split('|').forEach(w => bip.push({ n: r.name, w })));
+    const m = x.teams[i], o = x.teams[1 - i]; if (used(x.d, o.name)) return;
+    res.push({ d: x.d, y: yr(x.d, x.div), opp: o.name, us: m.r, them: o.r, r: m.r > o.r ? '승' : m.r < o.r ? '패' : '무', ff: x.forfeit || lost ? '몰수' : '', sbA: sum(rows(o.bat, XB), y => y.SB), e: m.e });
+    if (x.forfeit || lost) return;
+    rows(m.bat, XB).forEach(r => add(bat, r.name, r, BK.slice(3), yr(x.d, x.div), x.id));
+    rows(m.pit, XP).forEach(r => add(pit, r.name, { ...r, W: r.dec === '승' ? 1 : 0, L: r.dec === '패' ? 1 : 0 }, PK.slice(3), yr(x.d, x.div), x.id));
+  });
+  const pre = res.slice(), took = []; // 같은 날 같은 팀과 두 번 붙은 경기도 하나씩 센다
+  sched().forEach(x => {
+    const i = same(x.a, t) ? 0 : same(x.b, t) ? 1 : -1; if (i < 0 || x.as === '' || x.bs === '') return; see(x.d, x.league, x.div); if (!ok(x.d, x.league, x.div)) return;
+    const opp = i ? x.a : x.b, us = +(i ? x.bs : x.as), them = +(i ? x.as : x.bs), twin = r => r.d === x.d && same(r.opp, opp), n = took.filter(twin).length;
+    if (took.some(r => twin(r) && r.us === us && r.them === them)) return; took.push({ d: x.d, opp, us, them }); const had = pre.filter(twin)[n], cold = x.st === '콜드', win = +x.st.slice(-1);
+    if (had) { if (cold) had.cold = 1; return; }
+    res.push({ d: x.d, y: yr(x.d, x.div), opp, us, them, r: us > them ? '승' : us < them ? '패' : win ? (win === i + 1 ? '승' : '패') : '무', ff: (x.st.match(/^(몰수|기권)/) || [''])[0], cold, nobox: 1 });
+  });
+  if (same(t, US)) games().forEach(g => { if (g.us == null || g.us === '' || g.ex) return; const v = sched().find(x => x.d === g.d && pair(x, US, g.opp))?.div; if (f.reg && !v) return; see(g.d, g.league, v); if (ok(g.d, g.league, v) && !res.some(r => r.d === g.d && same(r.opp, g.opp))) res.push({ d: g.d, opp: g.opp, us: +g.us, them: +g.them, r: +g.us > +g.them ? '승' : +g.us < +g.them ? '패' : '무', nobox: 1 }); });
+  const real = res.filter(r => !r.ff), m = real.filter(r => !r.nobox).length, need = same(t, US) ? 8 : Math.max(8, Math.round(m * .7)); // 상대 분석에 쓸 최소 타석: 8타석, 경기가 쌓이면 경기당 0.7타석
+  const B = Object.values(bat).map(r => { const ob = r.H + r.BB + r.HBP, tb = r.H + r.D + 2 * r.T + 3 * r.HR, den = r.PA - r.BB - r.HBP; return { ...r, avg: r.H / r.AB, obp: ob / r.PA, slg: tb / r.AB, ops: ob / r.PA + (r.AB ? tb / r.AB : 0), bb: (r.BB + r.HBP) / r.PA, k: r.K / r.PA, con: (den - r.K) / den, ob, den, few: r.PA < need }; });
+  const Q = Object.values(pit).map(r => ({ ...r, ab: r.AB || r.BF - r.BB - r.HBP, era: r.ER * 21 / r.outs, whip: (r.H + r.BB) * 3 / r.outs, bb7: (r.BB + r.HBP) * 21 / r.outs, k7: r.K * 21 / r.outs })).map(r => ({ ...r, oba: r.H / r.ab })).sort((a, z) => z.outs - a.outs);
+  res.sort((a, z) => a.d.localeCompare(z.d));
+  const er = [...use.filter(b => b.err != null).map(b => ({ e: b.err, s: b.sbA, n: b.dates.length })), ...real.filter(r => r.e != null).map(r => ({ e: r.e, s: r.sbA, n: 1 }))], down = x => [...x].sort().reverse();
+  return { bip, ok, left, ys: down(ys), lgs: down(lgs), divs: [...divs], based: use.length > 0, m, need, name: mine[0]?.team || t, bat: B, pit: Q, res, n: real.length, w: res.filter(r => r.r === '승').length, l: res.filter(r => r.r === '패').length, dr: res.filter(r => r.r === '무').length, rs: sum(real, r => r.us), ra: sum(real, r => r.them), err: er.length ? sum(er, b => b.e) : null, sbA: sum(er, b => b.s), bn: sum(er, b => b.n), has: B.length > 0 };
+}
+// 결과 앞에 붙는 말. 콜드게임은 실제로 치른 경기라 모든 기록에 넣고, 몰수와 기권은 전적에만 넣는다
+const how = r => r.ff ? (r.ff === '기권' ? '기권' : '몰수') : r.cold ? '콜드' : '';
+const tag = r => r.few ? ['표본 적음', ''] : Math.round(r.ops * 100) >= 130 ? ['경계', 'a'] : r.bb >= .3 ? ['볼넷 금지', 'b'] : r.k >= .25 || r.avg <= .25 ? ['공략', 'c'] : ['보통', ''];
+function points(T) {
+  // 이번 시즌 기록이 5경기 넘게 쌓였으면 지난 시즌에만 뛴 선수는 뺀다
+  const top = T.ys.find(y => T.bat.some(r => r.y === y)), here = T.res.filter(r => !r.ff && !r.nobox && (r.y || yr(r.d)) === top).length >= 5 ? r => r.y === top : () => true;
+  const o = [], B = T.bat.filter(here), pa = sum(B, r => r.PA), hh = sum(B, r => r.H), nm = (a, f) => a.map(r => `${r.name} ${f(r)}`).join(', ');
+  const th = B.filter(r => tag(r)[1] === 'a').sort((a, z) => z.ops - a.ops).slice(0, 4);
+  if (th.length) o.push(['경계할 타자', `${nm(th, r => 'OPS ' + f3(r.ops))}. 이 ${th.length}명이 팀 타석의 ${pc(sum(th, r => r.PA) / pa)}로 안타의 ${pc(sum(th, r => r.H) / hh)}를 쳤어요.`]);
+  const wk = B.filter(r => tag(r)[1] === 'b').sort((a, z) => z.bb - a.bb).slice(0, 4);
+  if (wk.length) o.push(['존 안에서 승부', `${nm(wk, r => '사사구 ' + pc(r.bb))}. 걸어서 나가는 비율이 높은 타자예요.`]);
+  const kk = B.filter(r => !r.few && r.PA >= 10 && r.k >= .25).sort((a, z) => z.k - a.k).slice(0, 4);
+  if (kk.length) o.push(['삼진을 노릴 타자', nm(kk, r => '삼진 ' + pc(r.k)) + '.']);
+  const sb = sum(T.bat, r => r.SB), rn = B.filter(r => r.SB >= 4).sort((a, z) => z.SB - a.SB).slice(0, 4);
+  if (T.m && sb) o.push(['주루', `경기당 도루 ${(sb / T.m).toFixed(1)}개. ${rn.length ? nm(rn, r => r.SB + '개') + '.' : ''}`]);
+  const all = sum(T.pit, r => r.outs);
+  T.pit.filter(r => here(r) && r.outs >= 9).slice(0, 2).forEach(r => o.push([`투수 ${r.name}`, `팀 이닝의 ${pc(r.outs / all)}. 7이닝당 사사구 ${r.bb7.toFixed(1)}개, 삼진 ${r.k7.toFixed(1)}개, 피안타율 ${f3(r.oba)}.${r.bb7 >= 6 ? ' 공을 고르는 타자가 유리해요.' : ''}${r.oba >= .4 ? ' 스트라이크는 적극적으로 칠 만해요.' : ''}`]));
+  if (T.err != null && T.bn) o.push(['수비', `경기당 실책 ${(T.err / T.bn).toFixed(1)}개, 상대에게 내준 도루 ${(T.sbA / T.bn).toFixed(1)}개 (${T.bn}경기 기준).`]);
+  if (B.length < T.bat.length) o.out = T.bat.length - B.length;
+  return o;
+}
+
+/* 라인업 점수 = 출루율 + 사사구 제외 인플레이%. 타석이 적으면 팀 평균 10타석을 섞는다. */
+// 최근 두 해 기록. 그 안에 경기가 없으면 전체
+const recent = t => { const T = team(t, { ys: span2() }); if (T.has) return T; const A = team(t); return A.has || !T.res.length ? A : T; };
+function ratings() {
+  const T = recent(US), t = T.bat, O = sum(t, r => r.ob) / sum(t, r => r.PA), C = (sum(t, r => r.den) - sum(t, r => r.K)) / sum(t, r => r.den), SL = sum(t, r => r.slg * r.AB || 0) / sum(t, r => r.AB), m = {};
+  players().forEach(p => { const r = t.find(x => x.name === p.name), k = 10; m[p.id] = { r, obp: ((r?.ob || 0) + k * O) / ((r?.PA || 0) + k), slg: ((r ? r.slg * r.AB || 0 : 0) + k * SL) / ((r?.AB || 0) + k), con: ((r ? r.den - r.K : 0) + k * C) / ((r?.den || 0) + k) }; m[p.id].s = m[p.id].obp + m[p.id].con; });
+  return m;
+}
+const slots = d => [...POS, ...(d.mode === 'dh' ? ['DH'] : d.mode === '10' ? ['EH'] : [])];
+function tidy(d) {
+  const ok = slots(d), pos = {}; ok.forEach(k => { if (d.pos?.[k] && D.players[d.pos[k]]) pos[k] = d.pos[k]; });
+  const bat = Object.entries(pos).filter(([k]) => !(d.mode === 'dh' && k === 'P')).map(([, v]) => v);
+  return { mode: d.mode || '9', sp: d.sp || '', memo: d.memo || '', pos, order: [...(d.order || []).filter(x => bat.includes(x)), ...bat.filter(x => !(d.order || []).includes(x))] };
+}
+function auto(gid, d) {
+  const R = ratings(), av = going(gid).filter(p => !['부상', '휴식'].includes(D.staff[p.id]?.st));
+  const pit = recent(US).pit, sp = av.find(p => p.id === d.sp) || av.filter(p => p.pos?.includes('P')).sort((a, z) => (pit.find(x => x.name === z.name)?.outs || 0) - (pit.find(x => x.name === a.name)?.outs || 0))[0] || av[0];
+  if (av.length < 9) return null;
+  const ps = av.filter(p => p !== sp), ks = slots(d).filter(k => k !== 'P'), M = 1 << ks.length;
+  const fit = (p, k) => k === 'DH' || k === 'EH' ? 0 : (i => i < 0 ? -1.2 : -.05 * Math.min(i, 3))((p.pos || []).filter(x => x !== 'P').indexOf(k));
+  let best = Array(M).fill(-1e9); best[0] = 0; const back = [];
+  ps.forEach(p => { const nx = best.slice(), bk = {}; for (let m = 0; m < M; m++) if (best[m] > -1e8) ks.forEach((k, j) => { if (m >> j & 1) return; const w = m | 1 << j, v = best[m] + R[p.id].s + fit(p, k); if (v > nx[w]) { nx[w] = v; bk[w] = j; } }); best = nx; back.push(bk); });
+  const pos = { P: sp.id }; let m = M - 1;
+  for (let i = ps.length - 1; i >= 0; i--) if (back[i][m] != null) { const j = back[i][m]; pos[ks[j]] = ps[i].id; m ^= 1 << j; }
+  let b = Object.entries(pos).filter(([k]) => !(d.mode === 'dh' && k === 'P')).map(([, v]) => v).sort((a, z) => R[z].s - R[a].s);
+  const take = f => { const x = b.slice().sort((a, z) => R[z][f] - R[a][f])[0]; b = b.filter(y => y !== x); return x; };
+  const one = take('obp'), four = take('slg'), order = [one, b[0], b[1], four, ...b.slice(2)];
+  return { ...d, sp: sp.id, pos, order };
+}
+// 참석했지만 선발이 아니었던 경기가 연속 몇 번인지 (해당 경기 이전까지)
+function benched(pid, before) {
+  let n = 0;
+  for (const g of games().filter(g => !g.ex && D.lineups[g.id] && g.d < before).reverse()) { if (vote(g.id, pid)?.v !== 'yes') continue; if (Object.values(D.lineups[g.id].pos).includes(pid)) break; n++; }
+  return n;
+}
+function attend(pid) { const g = games().filter(g => !g.ex && D.lineups[g.id] && g.d <= today()), y = g.filter(x => vote(x.id, pid)?.v === 'yes'); return { y: y.length, s: y.filter(x => Object.values(D.lineups[x.id].pos).includes(pid)).length }; }
+
+/* ---------- 공통 조각 ---------- */
+const cur = () => { const g = games(); return D.games[S.gid] ? { id: S.gid, ...D.games[S.gid] } : g.find(x => x.d >= today()) || g[g.length - 1]; };
+const gname = x => `${md(x.d)}(${dow(x.d)}) ${x.t} ${x.opp}${x.ex ? ' · 예시' : x.us != null && x.us !== '' ? ` · ${x.us}:${x.them}` : x.d < today() ? ' · 결과 입력 전' : ''}`;
+const strip = (g, always) => { const a = games(), up = a.filter(x => x.d >= today()), past = a.filter(x => x.d < today()).reverse(); return (always || a.length > 1) && h`<select class="pk" id="pk" data-go="pick" aria-label="경기 선택">${[...up, ...past].map(x => h`<option value="${x.id}" ${x.id === g.id ? 'selected' : ''}>${gname(x)}</option>`)}</select>`; };
+// 작은 메뉴. m이면 좁은 화면에서만 나오고, 넓은 화면은 둘 다 펼친다
+const seg = (k, items, m) => h`<div class="seg ${m ? 'segm' : ''}" role="group" aria-label="보기 선택">${items.map(([v, t]) => h`<button data-a="seg" data-v="${v}" data-p="${k}" aria-pressed="${S.seg[k] === v}">${t}</button>`)}</div>`;
+const ticket = g => { const n = Math.round((new Date(g.d + 'T00:00') - new Date(today() + 'T00:00')) / 864e5); return h`<section class="tick"><div class="d"><b class="big">${md(g.d)}</b><span>${dow(g.d)}요일 ${g.t}</span></div><div class="i"><b class="big">vs ${g.opp}</b><span>${[g.league, g.place].filter(Boolean).join(' · ') || '장소 미정'}</span><em>${g.us != null && g.us !== '' ? `${g.us} : ${g.them} ${+g.us > +g.them ? '승' : +g.us < +g.them ? '패' : '무'}` : n > 0 ? `${n}일 남음` : n === 0 ? '오늘 경기' : '결과 입력 전'}</em>${g.ex && h`<span>화면을 써보기 위한 예시 경기예요.</span>`}</div></section>`; };
+const tally = g => { const c = { yes: [], no: [], maybe: [], none: [] }; players().forEach(p => c[vote(g.id, p.id)?.v || 'none'].push(p)); return c; };
+const counts = c => h`<div class="cnt">${[['yes', '참석'], ['no', '불참'], ['maybe', '미정'], ['none', '미응답']].map(([k, t]) => h`<div><b class="big">${c[k].length}</b>${t}</div>`)}</div>`;
+const grass = new Raw('<svg viewBox="0 0 100 90" preserveAspectRatio="none" aria-hidden="true"><rect width="100" height="90" fill="#2c7a45"/><path d="M50 84L-14 24Q50 -30 114 24Z" fill="#35904f"/><path d="M50 84L14 50Q50 14 86 50Z" fill="#c08a55"/><path d="M50 76L28 55L50 34L72 55Z" fill="#35904f"/><circle cx="50" cy="56" r="5" fill="#c08a55"/><circle cx="50" cy="80" r="7" fill="#c08a55"/><path d="M50 80L-14 20M50 80L114 20" stroke="#fff" stroke-width=".6" fill="none"/><g fill="#fff"><path d="M48.500 34l1.500-1.500 1.500 1.500-1.500 1.500zM26.500 55l1.500-1.500 1.500 1.500-1.500 1.500zM70.500 55l1.500-1.500 1.500 1.500-1.500 1.500z"/></g></svg>');
+const field = (d, ro) => h`<div class="field ${ro ? 'ro' : ''}">${grass}${slots(d).map(k => { const p = d.pos[k], odd = p && !['DH', 'EH'].includes(k) && !(D.players[p]?.pos || []).includes(k); return h`<button class="pin ${p ? '' : 'emp'} ${!ro && odd ? 'odd' : ''} ${!ro && p && S.sel === p ? 'sel' : ''}" style="left:${XY[k][0]}%;top:${XY[k][1]}%" ${ro ? new Raw('tabindex="-1"') : h`data-a="slot" data-v="${k}" data-drop="${k}" ${p ? h`data-drag="${p}"` : ''}`}>${p ? pn(p) : '비어 있음'}<small>${KP[k]}${!ro && odd ? ' · 기록 없음' : ''}</small></button>`; })}</div>`;
+const posOf = (d, p) => Object.keys(d.pos).find(k => d.pos[k] === p);
+const nogame = staff => h`<div class="emp0">등록된 경기가 없어요.${staff ? ' 아래에서 경기를 추가하면 팀원 투표가 열려요.' : ' 운영진이 경기를 올리면 여기서 투표할 수 있어요.'}</div>`;
+
+/* ---------- 팀원: 경기 ---------- */
+function vTeamGame() {
+  const g = cur(); if (!g) return nogame();
+  S.me = ME.p; const c = tally(g), v = S.me && vote(g.id, S.me), open = g.d >= today(), d = D.lineups[g.id];
+  return h`${strip(g)}${seg('team', [['1', '참석 투표'], ['2', '라인업']], 1)}<div class="two" data-on="${S.seg.team}"><div class="g2 p1"><div class="stk">${ticket(g)}
+  ${open ? h`<div class="stk"><h2>참석 투표</h2>${S.me ? h`<p class="sub">${pn(S.me)} 님의 답</p>` : h`<p class="warn">선수단과 연결되지 않았어요. 운영진에게 이름 연결을 부탁해 주세요.</p>`}
+  <div class="vote">${Object.entries(VT).map(([k, t]) => h`<button data-a="vote" data-v="${k}" data-p="${S.me}" aria-pressed="${v?.v === k}" ${S.me ? '' : 'disabled'}>${t}</button>`)}</div>
+  ${v && h`<label>한마디 (늦참, 조퇴 등)<div class="row"><input class="grow" id="vm" data-f="vm" value="${S.f.vm ?? v.m ?? ''}" maxlength="60" placeholder="예: 30분 늦어요"><button data-a="vmemo" data-p="${S.me}">저장</button></div></label>`}</div>` : ''}
+  </div><div class="stk"><h2>지금까지 ${c.yes.length}명 참석</h2>${counts(c)}<div class="names">${[['yes', '참석'], ['maybe', '미정'], ['no', '불참'], ['none', '미응답']].map(([k, t]) => c[k].length > 0 && h`<p><b>${t}</b>${c[k].map(p => p.name + (vote(g.id, p.id)?.m ? `(${vote(g.id, p.id).m})` : '')).join(', ')}</p>`)}</div></div></div>
+  <div class="stk p2"><h2>라인업</h2>${d ? h`<div class="g2 lu">${field(d, 1)}<div class="stk"><div class="ord">${d.order.map((p, i) => h`<div><b class="n big">${i + 1}</b><span>${pn(p)}<small>${KP[posOf(d, p)]}</small></span></div>`)}</div>${d.memo && h`<div class="cardx"><h3>작전 메모</h3><p class="memo">${d.memo}</p></div>`}</div></div>` : h`<div class="emp0">아직 확정된 라인업이 없어요.</div>`}</div></div>`;
+}
+
+/* ---------- 운영진: 경기 ---------- */
+function gameForm(g) {
+  const v = (k, z) => S.f['g_' + k] ?? g?.[k] ?? z ?? '';
+  const I = (k, t, type = 'text', z, x = '') => h`<label class="${x}">${t}<input id="g_${k}" data-f="g_${k}" type="${type}" value="${v(k, z)}"></label>`;
+  return h`<div class="cardx"><h3>${g ? '경기 정보 고치기' : '새 경기'}</h3><div class="f2">${I('d', '날짜', 'date', '')}${I('t', '시작 시간', 'time', '14:00')}${I('opp', '상대 팀')}${I('league', '리그')}${I('place', '구장', 'text', '', 'full')}${g && [I('us', '우리 점수', 'number'), I('them', '상대 점수', 'number')]}</div><div class="row sp"><button data-a="form" data-v="">취소</button><button class="pri" data-a="gsave" data-v="${g?.id || ''}">${g ? '저장' : '경기 추가'}</button></div>${g && (isHead() || !D.lineups[g.id]) && h`<button data-a="gdel" data-v="${g.id}">${S.arm === g.id ? '한 번 더 누르면 투표와 라인업까지 삭제돼요' : '이 경기 삭제'}</button>`}</div>`;
+}
+function vGame() {
+  const g = cur(), add = S.form === 'new' ? gameForm() : h`<div class="row bt3">${g && S.form !== g.id && h`<button data-a="form" data-v="${g.id}">경기 정보 고치기</button>`}<button data-a="form" data-v="new">+ 경기 추가</button><button data-a="paste">일정표 붙여 넣기</button></div>`;
+  if (!g) return h`<div class="stk">${nogame(1)}<div class="chk">${schedRow()}</div>${add}</div>`;
+  const c = tally(g), pub = D.lineups[g.id], done = g.us != null && g.us !== '', bx = list('box').some(b => b.d === g.d && b.teams.some(t => same(t.name, g.opp)) && b.teams.some(t => same(t.name, US)));
+  const ask = Object.values(D.members).filter(m => !m.ok).length, step = (ok, t, s, b, all) => h`<div class="${ok ? 'ok' : ''}"><i>${ok ? '✓' : ''}</i><span><b>${t}</b><small>${s}</small></span>${(all || isHead()) && b}</div>`;
+  return h`${strip(g)}${seg('game', [['1', '할 일'], ['2', `참석 현황 ${c.yes.length}명`]], 1)}<div class="g2 two" data-on="${S.seg.game}"><div class="stk p1">${ticket(g)}<div class="chk">${ask > 0 && h`<div><i>${ask}</i><span><b class="warn">로그인 확인</b><small>${ask}명이 이름 확인을 기다려요</small></span><button data-a="tab" data-v="collect">확인하기</button></div>`}
+  ${step(c.yes.length >= 9, '인원', `참석 ${c.yes.length}명, 미응답 ${c.none.length}명`, h`<button data-a="msg" data-v="ask">투표 요청 문구</button>`, 1)}
+  ${step(!!pub, '라인업', pub ? '팀원에게 공개됨' : D.drafts[g.id] ? '초안 있음, 아직 비공개' : '아직 안 짬', h`<button data-a="tab" data-v="line">라인업 짜기</button>`)}
+  ${step(g.gw, '게임원 등록', '앱과 별도로 직접 등록하고 체크만', h`<button data-a="gw" data-v="${g.id}" aria-pressed="${!!g.gw}">${g.gw ? '되돌리기' : '등록했어요'}</button>`, 1)}
+  ${step(done && bx, '결과와 기록', bx ? `${g.us}:${g.them}, 박스스코어 입력됨` : done ? `${g.us}:${g.them}, 박스스코어 입력 전` : '경기 후 박스스코어 붙여 넣기', h`<button data-a="paste">기록 넣기</button>`, 1)}
+  ${schedRow()}</div>${S.form === g.id && gameForm(g)}${add}</div>
+  <div class="stk p2"><h2>참석 현황</h2>${counts(c)}<div class="vg">${players().map(p => { const v = vote(g.id, p.id); return h`<button class="${v?.v || ''}" data-a="vcyc" data-p="${p.id}">${p.name}<small>${VT[v?.v] || '미응답'}</small></button>`; })}</div>${players().some(p => vote(g.id, p.id)?.m) && h`<p class="sub">${players().filter(p => vote(g.id, p.id)?.m).map(p => `${p.name}: ${vote(g.id, p.id).m}`).join(' / ')}</p>`}
+  <div class="row sp"><p class="sub grow">누를 때마다 참석, 불참, 미정, 미응답 순으로 바뀌어요.</p><button data-a="tab" data-v="collect">붙여 넣어 한 번에</button></div></div></div>`;
+}
+
+/* ---------- 운영진: 라인업 보드 ---------- */
+const draft = g => tidy(D.drafts[g.id] || D.lineups[g.id] || {});
+function vLine() {
+  const g = cur(); if (!g) return nogame(1);
+  const d = draft(g), R = ratings(), on = Object.values(d.pos), yes = going(g.id), bench = yes.filter(p => !on.includes(p.id)), gone = on.filter(p => !yes.some(y => y.id === p)), pub = D.lineups[g.id];
+  const live = pub && JSON.stringify([pub.pos, pub.order, pub.memo, pub.mode].map(x => x && typeof x === 'object' && !Array.isArray(x) ? Object.entries(x).sort() : x)) === JSON.stringify([d.pos, d.order, d.memo, d.mode].map(x => x && typeof x === 'object' && !Array.isArray(x) ? Object.entries(x).sort() : x));
+  const need = slots(d).length, info = p => { const r = R[p]?.r; return r ? `출루율 ${f3(r.obp)} · 인플레이 ${pc(r.con)} · ${r.PA}타석` : '기록 없음'; };
+  return h`<div class="ctl"><label>경기${strip(g, 1)}</label><label>선발투수<select id="sp" data-a2="sp"><option value="">자동으로 고르기</option>${yes.map(p => h`<option value="${p.id}" ${d.sp === p.id ? 'selected' : ''}>${p.name}${p.pos?.includes('P') ? ' (투수 기록 있음)' : ''}</option>`)}</select></label>
+  <label>타순 방식<select id="md" data-a2="mode">${[['9', '9명'], ['dh', '지명타자 (투수 타석 없음)'], ['10', '10번 타자까지']].map(([k, t]) => h`<option value="${k}" ${d.mode === k ? 'selected' : ''}>${t}</option>`)}</select></label>
+  <div class="row"><button class="pri" data-a="auto" ${yes.length < need ? 'disabled' : ''}>초안 짜기</button><button data-a="clear">비우기</button>${yes.length < need ? h`<span class="warn">참석 ${yes.length}명, ${need}명이 필요해요</span>` : ''}</div></div>
+  ${seg('line', [['1', `자리 배치 · 대기 ${bench.length}명`], ['2', '타순·공개']], 1)}<div class="lb" data-on="${S.seg.line}"><div class="stk la">${field(d)}${gone.length > 0 && h`<p class="warn">참석이 아닌데 들어가 있어요: ${gone.map(pn).join(', ')}</p>`}</div>
+  <div class="stk lw"><h2>대기 ${bench.length}명</h2><div class="bench" data-drop="bench">${bench.length ? bench.map(p => { const n = benched(p.id, g.d), st = D.staff[p.id]?.st; return h`<button class="chip ${S.sel === p.id ? 'sel' : ''}" data-a="chip" data-v="${p.id}" data-drag="${p.id}">${p.name}<small>${(p.pos || []).map(k => KP[k].replace('수', '')).join('·') || '포지션 미입력'}</small>${n > 0 && h`<small class="w">${n > 1 ? `${n}경기 연속 대기` : '직전 경기 대기'}</small>`}${st && st !== '정상' && h`<small class="w">${st}</small>`}</button>`; }) : h`<span class="sub">참석한 팀원이 모두 들어갔어요.</span>`}</div>
+  <p class="sub">끌어다 놓거나, 선수를 누른 뒤 자리를 누르세요. 바꾼 내용은 바로 저장돼요.</p></div>
+  <div class="stk lo"><h2>타순</h2><div class="ord">${d.order.map((p, i) => h`<div><b class="n big">${i + 1}</b><span>${pn(p)} · ${KP[posOf(d, p)]}<small>${info(p)}</small></span><button data-a="up" data-v="${p}" aria-label="${pn(p)} 위로" ${i ? '' : 'disabled'}>▲</button><button data-a="dn" data-v="${p}" aria-label="${pn(p)} 아래로" ${i < d.order.length - 1 ? '' : 'disabled'}>▼</button></div>`)}${d.order.length === 0 && h`<div class="emp0">자리에 선수를 넣으면 타순이 생겨요.</div>`}</div></div>
+  <div class="stk lm"><label>작전 메모 (공개하면 팀원에게도 보여요)<textarea id="lmemo" data-f="lmemo">${S.f.lmemo ?? d.memo}</textarea></label>${S.f.lmemo != null && S.f.lmemo !== d.memo && h`<button data-a="lmemo">메모 저장</button>`}
+  <p class="${live ? 'good' : 'sub'}">${live ? '지금 보이는 라인업이 팀원에게 공개돼 있어요.' : pub ? '공개된 라인업과 달라요. 다시 공개해야 팀원에게 반영돼요.' : '아직 팀원에게 공개하지 않았어요.'}</p>
+  <div class="row"><button class="pri grow" data-a="pub" ${on.length < need || live ? 'disabled' : ''}>확정하고 공개</button><button class="grow" data-a="msg" data-v="line" ${on.length < need ? 'disabled' : ''}>공지 문구</button></div>
+  <details><summary class="sub">자동 초안 기준</summary><p class="sub">출루율과 사사구를 뺀 인플레이%를 더한 점수가 높은 선수를 뛰어 본 포지션에 배치해요. 타석이 적은 선수는 팀 평균 10타석을 섞어 과대평가를 줄여요. 1번은 출루율, 4번은 장타율이 가장 높은 선수예요. 선수단에서 부상이나 휴식으로 표시한 선수는 빼요.</p></details></div></div>`;
+}
+
+/* ---------- 기록 ---------- */
+const BC = [['G', '경기', r => r.G], ['PA', '타석', r => r.PA], ['avg', '타율', r => f3(r.avg)], ['obp', '출루율', r => f3(r.obp)], ['slg', '장타율', r => f3(r.slg)], ['ops', 'OPS', r => f3(r.ops)], ['H', '안타', r => r.H], ['D', '2루타', r => r.D], ['T', '3루타', r => r.T], ['HR', '홈런', r => r.HR], ['RBI', '타점', r => r.RBI], ['R', '득점', r => r.R], ['SB', '도루', r => r.SB], ['BB', '볼넷', r => r.BB], ['HBP', '사구', r => r.HBP], ['K', '삼진', r => r.K]];
+const PC = [['G', '경기', r => r.G], ['W', '승', r => r.W], ['L', '패', r => r.L], ['outs', '이닝', r => ip(r.outs)], ['era', '방어율', r => r.outs ? r.era.toFixed(2) : '-'], ['whip', 'WHIP', r => r.outs ? r.whip.toFixed(2) : '-'], ['K', '삼진', r => r.K], ['BB', '볼넷', r => r.BB], ['HBP', '사구', r => r.HBP], ['H', '피안타', r => r.H], ['R', '실점', r => r.R], ['ER', '자책', r => r.ER]];
+const BS = { G: 'b', H: 'b', D: 'b', T: 'b', HR: 'b', RBI: 'b', R: 'b', SB: 'c', BB: 'c', HBP: 'c', K: 'c' }, PS = { G: 'b', W: 'b', L: 'b', HBP: 'b', R: 'b', ER: 'b' };
+const csel = (k, items) => h`<div class="seg cs" role="group" aria-label="기록 묶음">${items.map(([v, t]) => h`<button data-a="cset" data-v="${v}" data-p="${k}" aria-pressed="${S[k] === v}">${t}</button>`)}</div>`;
+// 표 정렬: 항목을 누르면 내림차순, 한 번 더 누르면 오름차순(순위와 이름은 오름차순부터). 값이 없는 줄은 늘 맨 아래
+const byCol = ([k, d]) => (x, y) => { const a = x[k], b = y[k]; if (k === 'name') return d * String(a).localeCompare(String(b), 'ko'); const p = Number.isFinite(a), q = Number.isFinite(b); return p && q ? (a - b) * d : q - p; };
+const hd = (p, k, t, cls = '') => { const [c, d] = S.so[p], on = c === k; return h`<th class="${cls}" aria-sort="${on ? d < 0 ? 'descending' : 'ascending' : 'none'}"><button data-a="sort" data-v="${k}" data-p="${p}" aria-pressed="${on}">${t}${on && h`<i>${d < 0 ? '▼' : '▲'}</i>`}</button></th>`; };
+function batTable(T, tags) {
+  const all = T.bat.slice().sort((x, y) => (tags ? x.few - y.few : 0) || byCol(S.so.bat)(x, y) || y.PA - x.PA), me = D.players[S.me]?.name, few = all.filter(r => r.few), a = S.low || few.length === all.length ? all : all.filter(r => !r.few || !tags && S.view === 'team' && r.name === me);
+  return h`${csel('cs', [['a', '타율·OPS'], ['b', '안타·타점'], ['c', '도루·사사구']])}<div class="scroll" tabindex="0"><table class="cx ${S.cs}"><thead><tr>${hd('bat', 'name', '선수', 'name')}${tags && h`<th class="tg">대응</th>`}${BC.map(([c, t]) => hd('bat', c, t, 's' + (BS[c] || 'a')))}</tr></thead><tbody>${a.map(r => h`<tr class="${!tags && S.view === 'team' && r.name === me ? 'me' : ''}"><td class="name">${r.name}<small>${r.no}</small></td>${tags && h`<td class="tg"><span class="tag ${tag(r)[1]}">${tag(r)[0]}</span></td>`}${BC.map(c => h`<td class="s${BS[c[0]] || 'a'}">${c[2](r)}</td>`)}</tr>`)}</tbody></table></div>${few.length > 0 && few.length < all.length && h`<button data-a="low">${S.low ? `타석 ${T.need}개 미만 접기` : `타석 ${T.need}개 미만 ${few.length}명도 보기`}</button>`}`;
+}
+const pitTable = T => T.pit.length > 0 && h`${csel('ps', [['a', '이닝·방어율'], ['b', '승패·실점']])}<div class="scroll" tabindex="0"><table class="cx ${S.ps}"><thead><tr>${hd('pit', 'name', '투수', 'name')}${PC.map(c => hd('pit', c[0], c[1], 's' + (PS[c[0]] || 'a')))}</tr></thead><tbody>${T.pit.slice().sort((x, y) => byCol(S.so.pit)(x, y) || y.outs - x.outs).map(r => h`<tr><td class="name">${r.name}<small>${r.no}</small></td>${PC.map(c => h`<td class="s${PS[c[0]] || 'a'}">${c[2](r)}</td>`)}</tr>`)}</tbody></table></div>`;
+const kpis = T => h`<div class="kp"><div><b class="big">${T.w}승 ${T.l}패${T.dr ? ` ${T.dr}무` : ''}</b><span>전적</span></div><div><b class="big">${(T.rs / T.n || 0).toFixed(1)}</b><span>경기당 득점</span></div><div><b class="big">${(T.ra / T.n || 0).toFixed(1)}</b><span>경기당 실점</span></div><div><b class="big">${f3(sum(T.bat, r => r.H) / sum(T.bat, r => r.AB))}</b><span>팀 타율</span></div></div>`;
+// 파이썬 수집 파일(앱에_넣을_기록.json)을 읽어 무엇이 새로운지 보여 준다
+const peers = () => keep('peers', () => { try { return JSON.parse(D.base.peers?.json || '[]'); } catch { return []; } });
+function vFile() {
+  const m = S.file, busy = S.busy; if (!m) return h`<h2>수집 파일 넣기</h2><p class="sub">컴퓨터에서 모은 <b>앱에_넣을_기록.json</b>을 고르면 같은 조 팀의 작년과 올해 기록이 한 번에 들어가요.</p><input type="file" id="gofile" accept=".json,application/json" aria-label="수집 파일">`;
+  const by = {}; m.sched.forEach(x => { const y = by[yr(x.d, x.div)] ||= [0, 0]; y[0]++; }); m.box.forEach(x => (by[yr(x.doc.d, x.doc.div)] ||= [0, 0])[1]++);
+  return h`<h2>수집 파일 넣기</h2><div class="cardx"><h3>${md(m.made)}에 모은 기록</h3>${m.peers.map(p => h`<p><b>${p.league} ${p.div}</b> ${p.teams.length}팀</p>`)}${Object.keys(by).sort().reverse().map(y => h`<p>${y}년: 경기 결과 ${by[y][0]}개, 박스스코어 ${by[y][1]}경기</p>`)}<p class="${m.fresh.length || !m.box.length ? 'sub' : 'good'}">${m.box.length ? `박스스코어 중 ${m.fresh.length}경기가 새로 들어가거나 바뀌어요.` : '선수 기록은 없고 경기 결과만 들어 있어요.'}</p>${m.bad > 0 && h`<p class="warn">읽지 못한 박스스코어 ${m.bad}경기는 빠져요.</p>`}${plan(m.sched).map(p => h`<p class="${p.k === 'move' ? 'warn' : 'good'}">우리 경기 ${planLine(p)}</p>`)}<div class="row sp"><button data-a="fclear" ${busy ? 'disabled' : ''}>취소</button><button class="pri" data-a="fsave" ${busy ? 'disabled' : ''}>앱에 넣기</button></div></div>`;
+}
+// 일정표에서 우리 경기: 추가 / 날짜 변경(아직 안 치른 같은 상대 경기) / 빈 정보 채움. all은 일정표 전체, sc는 그중 볼 부분
+function plan(sc, all = sc) {
+  const mine = sc.filter(x => same(x.a, US) || same(x.b, US)).map(x => { const i = same(x.a, US); return { d: x.d, t: x.t, opp: i ? x.b : x.a, league: x.league, div: x.div, place: x.place, us: x.as === '' ? '' : +(i ? x.as : x.bs), them: x.bs === '' ? '' : +(i ? x.bs : x.as) }; }), G = games().filter(g => !g.ex), out = [], moved = new Set(), known = team(US).res;
+  mine.forEach(g => {
+    const x = G.find(y => y.d === g.d && same(y.opp, g.opp)); if (x) { if (x.t !== g.t || !x.place && g.place || x.us === '' && g.us !== '') out.push({ k: 'fill', g, x }); return; }
+    if (g.us === '' && g.d < today() || inBase(US, g.d) || yr(g.d, g.div) < thisY() || g.us !== '' && known.some(r => r.d === g.d && same(r.opp, g.opp))) return; // 지난 해 경기는 기록에만 쌓고 경기 목록에는 넣지 않는다
+    const o = g.us === '' && G.find(y => (y.us === '' || y.us == null) && same(y.opp, g.opp) && !moved.has(y.id) && gone(y.d, US, y.opp, all)); if (o) moved.add(o.id);
+    out.push(o ? { k: 'move', g, x: o } : { k: 'add', g });
+  });
+  return out;
+}
+// 매주 자동으로 읽은 일정(api/schedule.js가 base/auto에 넣는다). 확인하고 눌러야 우리 경기에 들어간다
+const fresh = () => { const old = new Set(sched().map(x => SK.map(k => x[k]).join('\t'))); return readRows(D.base.auto?.rows).filter(x => !old.has(SK.map(k => x[k]).join('\t'))); };
+const planLine = p => `${p.k === 'add' ? '추가' : p.k === 'move' ? `날짜 변경 ${md(p.x.d)} →` : '정보 채움'} ${md(p.g.d)}(${dow(p.g.d)}) ${p.g.t} ${p.g.opp}`;
+function schedRow() {
+  const au = D.base.auto || {}, nw = fresh(), pl = plan(nw, readRows(au.rows)), at = [D.base.sched?.at, au.ok].filter(Boolean).sort().pop(), n = at ? Math.round((new Date(today() + 'T00:00') - new Date(at + 'T00:00')) / 864e5) : null;
+  if (nw.length) return h`<div><i>${pl.length || '·'}</i><span><b class="${pl.length ? 'warn' : ''}">게임원 일정 ${pl.length ? `우리 경기 ${pl.length}건 바뀜` : '새로 확인함'}</b>${pl.map(p => h`<small>${planLine(p)}</small>`)}<small>${md(au.ok)} 자동 확인 · 전체 ${nw.length}경기</small></span><button data-a="sapply">반영하기</button></div>`;
+  const late = n == null || n > 7, fail = au.err && (!at || au.at > at);
+  return h`<div class="${late || fail ? '' : 'ok'}"><i>${late || fail ? '' : '✓'}</i><span><b>게임원 일정</b><small>${at ? `마지막 확인 ${md(at)}${n ? `, ${n}일 전` : ', 오늘'}` : '아직 확인한 적 없음'}</small>${fail && h`<small class="warn">${md(au.at)} 자동 확인 실패: ${au.err}</small>`}</span>${(late || fail) && h`<button data-a="paste">일정표 넣기</button>`}</div>`;
+}
+function preview() {
+  const gs = S.parsed; if (!gs) return '';
+  const sc = S.sched || [];
+  if (!gs.length && !sc.length) return h`<p class="warn">박스스코어나 일정표를 찾지 못했어요. 게임원 페이지를 전체 선택(Ctrl+A)해서 복사했는지 확인해 주세요.</p>`;
+  const ros = players().map(p => p.name);
+  return h`<div class="stk">${gs.map((g, i) => { const us = g.teams.find(t => same(t.name, US)), nw = us ? us.bat.filter(b => !ros.includes(b.name)).map(b => b.name) : [], skip = g.teams.filter(t => inBase(t.name, g.d)), dup = D.box[g.id];
+    return h`<div class="cardx"><div class="row sp"><h3>${g.teams[0].name} ${g.teams[0].r} : ${g.teams[1].r} ${g.teams[1].name}</h3><label style="flex:0 0 160px">날짜<input type="date" id="pd${i}" data-pd="${i}" value="${g.d}"></label></div><p class="sub">${yr(g.d, g.division)}년 ${g.league} · 타자 ${g.teams[0].bat.length}명 / ${g.teams[1].bat.length}명 · 투수 ${g.teams[0].pit.length}명 / ${g.teams[1].pit.length}명</p>
+    ${g.teams.map(t => t.warn.length ? h`<p class="warn">${t.name}: ${t.warn.join(', ')}</p>` : t.bat.length ? h`<p class="good">${t.name}: 기록지 합계와 일치</p>` : '')}
+    ${g.forfeit && h`<p class="warn">몰수 경기로 보여 타율과 방어율 계산에서 빼요.</p>`}${skip.length > 0 && h`<p class="sub">${skip.map(t => t.name).join(', ')}의 이 날짜 경기는 이미 합산돼 있어 다시 더하지 않아요.</p>`}${nw.length > 0 && h`<p class="warn">선수단에 없는 이름: ${nw.join(', ')}</p>`}${dup && h`<p class="warn">이미 저장된 경기예요. 저장하면 덮어써요.</p>`}</div>`; })}
+    ${sc.length > 0 && h`<div class="cardx"><h3>일정표 ${sc.length}경기</h3>${plan(sc).map(p => h`<p class="${p.k === 'move' ? 'warn' : 'good'}">${p.k === 'add' ? '우리 경기 추가' : p.k === 'move' ? `우리 경기 날짜 변경 (${md(p.x.d)} → ${md(p.g.d)})` : '우리 경기 정보 채움'}: ${md(p.g.d)}(${dow(p.g.d)}) ${p.g.t} vs ${p.g.opp}</p>`)}<p class="sub">끝난 경기 ${sc.filter(x => x.as !== '' && x.bs !== '').length}개의 점수는 각 팀 전적에 들어가요. 연도는 요일로 맞췄어요: ${sc.map(x => x.d).sort()[0]} ~ ${sc.map(x => x.d).sort().pop()}</p>${S.f.py && sc.some(x => yr(x.d, x.div) !== S.f.py) && h`<p class="warn">${S.f.py}년과 요일이 맞지 않는 일정이 ${sc.filter(x => yr(x.d, x.div) !== S.f.py).length}개 있어요. 연도를 다시 골라 주세요.</p>`}${sc.bad?.length > 0 && h`<p class="warn">읽지 못한 줄 ${sc.bad.length}개: ${sc.bad.slice(0, 3).join(' / ')}</p>`}</div>`}
+    <button class="pri" data-a="psave">${[gs.length && `박스스코어 ${gs.length}경기`, sc.length && `일정 ${sc.length}개`].filter(Boolean).join(', ')} 저장</button></div>`;
+}
+// 팀 단위 기록. 개인 기록이 있는 경기로 계산하고, 득점과 실점은 몰수·기권을 뺀 모든 경기로 센다
+const tstat = T => { const b = k => sum(T.bat, r => r[k]), p = k => sum(T.pit, r => r[k]), pa = b('PA'), ab = b('AB'), hh = b('H'), obp = (hh + b('BB') + b('HBP')) / pa, slg = (hh + b('D') + 2 * b('T') + 3 * b('HR')) / ab, o = p('outs');
+  return { rpg: T.rs / T.n, avg: hh / ab, obp, slg, ops: obp + slg, hr: pa ? b('HR') : NaN, sb: b('SB') / T.m, bbb: (b('BB') + b('HBP')) / pa, bk: b('K') / pa, rapg: T.ra / T.n, era: p('ER') * 21 / o, whip: (p('H') + p('BB')) * 3 / o, oba: p('H') / p('ab'), k7: p('K') * 21 / o, bb7: (p('BB') + p('HBP')) * 21 / o, err: T.err == null ? NaN : T.err / T.bn, sba: T.err == null ? NaN : T.sbA / T.bn }; };
+const fx = n => x => Number.isFinite(x) ? x.toFixed(n) : '-';
+// [항목, 이름, 표시, 낮을수록 좋은 항목]
+const TS = [['타격', [['rpg', '경기당 득점', fx(1)], ['avg', '타율', f3], ['obp', '출루율', f3], ['slg', '장타율', f3], ['ops', 'OPS', f3], ['hr', '홈런', fx(0)], ['sb', '경기당 도루', fx(1)], ['bbb', '사사구 비율', pc], ['bk', '삼진 비율', pc, 1]]], ['투수·수비', [['rapg', '경기당 실점', fx(1), 1], ['era', '방어율', fx(2), 1], ['whip', 'WHIP', fx(2), 1], ['oba', '피안타율', f3, 1], ['k7', '7이닝당 삼진', fx(1)], ['bb7', '7이닝당 사사구', fx(1), 1], ['err', '경기당 실책', fx(1), 1], ['sba', '경기당 도루 허용', fx(1), 1]]]];
+// 순위표 칸: [항목, 이름, 표시, 묶음, 넓은 화면에서만]
+const RC = [['g', '경기', String, 'a'], ['w', '승', String, 'a'], ['l', '패', String, 'a'], ['dr', '무', String, 'a'], ['pts', '승점', String, 'a'], ['wp', '승률', x => x.toFixed(3), 'a', 1], ['gd', '득실차', x => (x > 0 ? '+' : '') + x, 'a', 1],
+  ['rpg', '득점', fx(1), 'b'], ['avg', '타율', f3, 'b'], ['obp', '출루율', f3, 'b'], ['slg', '장타율', f3, 'b', 1], ['ops', 'OPS', f3, 'b'], ['sb', '도루', fx(1), 'b'], ['bbb', '사사구', pc, 'b', 1], ['bk', '삼진', pc, 'b', 1],
+  ['rapg', '실점', fx(1), 'c'], ['era', '방어율', fx(2), 'c'], ['whip', 'WHIP', fx(2), 'c'], ['oba', '피안타율', f3, 'c', 1], ['k7', '삼진', fx(1), 'c'], ['bb7', '사사구', fx(1), 'c', 1], ['err', '실책', fx(1), 'c'], ['sba', '도루 허용', fx(1), 'c', 1]];
+// 같은 조 순위. 게임원 팀랭킹처럼 승점(승 3, 무 1)으로 매기고, 승점이 같으면 같은 순위에 승률이 높은 팀을 먼저 보여 준다. 3위 결정전 같은 플레이오프는 넣지 않는다
+const gkey = p => `${p.season}|${p.league}|${p.div}`;
+const stand = p => keep('st|' + gkey(p), () => { const a = p.teams.map(n => { const T = team(n, { ys: [p.season], lg: p.league, div: p.div, reg: 1 }); return { name: n, T, g: T.res.length, w: T.w, l: T.l, dr: T.dr, pts: T.w * 3 + T.dr, wp: T.w / (T.w + T.l) || 0, gd: T.rs - T.ra, ...tstat(T) }; }); a.forEach(r => { r.rk = 1 + a.filter(x => x.pts > r.pts).length; }); return a; });
+function rankTable(p) {
+  const a = stand(p).slice().sort((x, y) => byCol(S.so.rank)(x, y) || x.rk - y.rk || y.wp - x.wp), rest = sched().filter(x => x.as === '' && p.league === lgOf(x.league) && p.div.split(', ').includes(x.div) && yr(x.d, x.div) === p.season && x.d >= today()).length, miss = a.filter(r => r.T.m < r.T.n);
+  return h`<h2>${p.league} ${p.div}</h2><div class="scroll" tabindex="0"><table class="tx ${S.rs}"><thead><tr>${hd('rank', 'rk', '순위', 'rkc')}${hd('rank', 'name', '팀', 'name')}${RC.map(([k, t, , g, w]) => hd('rank', k, t, `s${g} ${w ? 'xw' : ''}`))}</tr></thead><tbody>${a.map(r => h`<tr class="${same(r.name, US) ? 'me' : ''}"><td class="rkc">${r.rk}</td><td class="name"><button data-a="tm" data-v="${gkey(p)}|${r.name}">${r.name}</button></td>${RC.map(([k, , f, g, w]) => h`<td class="s${g} ${w ? 'xw' : ''}">${f(r[k])}</td>`)}</tr>`)}</tbody></table></div>
+  <p class="sub">${D.base.sched?.at ? `${md(D.base.sched.at)}까지 모은 결과` : '모은 결과'}로 계산했어요. ${S.rs === 'a' ? '승점은 승 3점, 무 1점이고 플레이오프는 넣지 않아요.' : S.rs === 'b' ? '득점과 도루는 경기당이에요.' : '실점과 실책은 경기당, 방어율과 삼진은 7이닝 기준이에요.'}${rest ? ` 남은 경기 ${rest}개.` : ''}${S.rs !== 'a' && miss.length > 0 ? ` 개인 기록이 빠진 경기가 있는 팀: ${miss.map(r => `${r.name} ${r.T.n - r.T.m}`).join(', ')}.` : ''}</p>`;
+}
+// 순위표에서 고른 팀의 자세한 기록 (그 시즌, 그 부문만)
+function vTeam(p, r) {
+  const a = stand(p), T = r.T, me = same(r.name, US), us = !me && a.find(x => same(x.name, US)), on = ['bat', 'pit', 'game'].includes(S.seg.tm) && T.has ? S.seg.tm : 'team'; S.seg.tm = on;
+  const place = (k, low) => { const v = a.map(x => x[k]).filter(Number.isFinite); return Number.isFinite(r[k]) ? 1 + v.filter(x => low ? x < r[k] : x > r[k]).length + '위' : '-'; }, avg = k => { const v = a.map(x => x[k]).filter(Number.isFinite); return sum(v, x => x) / v.length; };
+  return h`<div class="row sp"><button data-a="tm" data-v="">← 순위로</button>${!me && h`<button data-a="tmo" data-v="${r.name}">상대 분석 보기</button>`}</div><div><h2>${r.name}</h2><p class="sub">${p.season}년 ${p.league} ${p.div} · ${a.length}팀 중 ${r.rk}위 · 승점 ${r.pts}</p></div>${kpis(T)}${T.has && seg('tm', [['team', '팀 기록'], ['bat', '타자'], ['pit', '투수'], ['game', '경기']])}${T.m < T.n && h`<p class="sub">${T.n}경기 중 ${T.m}경기의 개인 기록으로 계산했어요.</p>`}${{
+    team: () => T.has ? h`<div class="g2">${TS.map(([t, L]) => h`<div class="stk"><table class="ts tv"><thead><tr><th class="name">${t}</th><th>기록</th><th>조 순위</th><th>조 평균</th>${us && h`<th>우리</th>`}</tr></thead><tbody>${L.map(([k, n, f, low]) => h`<tr><td class="name">${n}</td><td><b>${f(r[k])}</b></td><td>${place(k, low)}</td><td>${f(avg(k))}</td>${us && h`<td>${f(us[k])}</td>`}</tr>`)}</tbody></table></div>`)}</div><p class="sub">조 순위는 좋은 쪽이 1위예요. 삼진 비율, 실점, 방어율처럼 낮을수록 좋은 항목은 낮은 팀이 1위예요.</p>` : h`<div class="emp0">이 팀의 개인 기록이 아직 없어요.</div>${byGame(T)}`,
+    bat: () => batTable(T, !me), pit: () => h`${pitTable(T)}<p class="sub">방어율은 7이닝 기준이에요.</p>`, game: () => byGame(T)
+  }[on]()}`;
+}
+// 상대 요약에 붙는 비교표: 고른 기간의 이 팀과 우리
+const versus = (T, U) => h`<h2>팀 기록 비교</h2><div class="g2">${((x, y) => TS.map(([t, L]) => h`<table class="ts"><thead><tr><th class="name">${t}</th><th>${T.name}</th><th>러버덕스</th></tr></thead><tbody>${L.map(([k, n, f, low]) => { const w = Number.isFinite(x[k]) && Number.isFinite(y[k]) && f(x[k]) !== f(y[k]) ? (low ? x[k] < y[k] : x[k] > y[k]) ? 1 : 2 : 0; return h`<tr><td class="name">${n}</td><td>${w === 1 ? h`<b>${f(x[k])}</b>` : f(x[k])}</td><td>${w === 2 ? h`<b>${f(y[k])}</b>` : f(y[k])}</td></tr>`; })}</tbody></table>`))(tstat(T), tstat(U))}</div><p class="sub">러버덕스는 같은 기간의 모든 리그 기록이에요. 더 좋은 쪽이 굵은 글씨예요.</p>`;
+// 기록 화면에서 고른 연도와 리그. 연도를 고르지 않았으면 기록이 있는 가장 최근 해
+function recNow() {
+  const ys = team(US).ys, y = S.ry === 'all' ? '' : ys.includes(S.ry) ? S.ry : ys[0] || '', Y = team(US, { ys: y ? [y] : null }), lg = Y.lgs.includes(S.rl) ? S.rl : '';
+  return { ys, y, lgs: Y.lgs, lg, T: lg ? team(US, { ys: y ? [y] : null, lg }) : Y, title: `${y ? y + '년' : '전체 기간'} ${lg || (Y.lgs.length > 1 ? '모든 리그' : Y.lgs[0] || '')}`.trim() };
+}
+const era = T => { const o = sum(T.pit, r => r.outs); return o ? (sum(T.pit, r => r.ER) * 21 / o).toFixed(2) : '-'; }, tavg = T => f3(sum(T.bat, r => r.H) / sum(T.bat, r => r.AB)), wl = T => `${T.w}승 ${T.l}패${T.dr ? ` ${T.dr}무` : ''}`;
+// 연도마다 한 줄, 리그가 둘 이상이면 리그별 줄을 아래에 붙인다
+const sumRows = ys => ys.flatMap(y => { const Y = team(US, { ys: [y] }); return [{ y, lg: '', T: Y }, ...(Y.lgs.length > 1 ? Y.lgs.map(lg => ({ y, lg, T: team(US, { ys: [y], lg }) })) : [])]; });
+function vRec() {
+  const { ys, y, lgs, lg, T } = recNow(), staff = S.view === 'staff', items = [['rank', '순위'], ['sum', '요약'], ['bat', '타자'], ['pit', '투수'], ['res', '결과'], ...(staff ? [['in', '붙여 넣기']] : [])], on = items.some(x => x[0] === S.seg.rec) ? S.seg.rec : 'rank', none = h`<div class="emp0">아직 기록이 없어요.</div>`; S.seg.rec = on;
+  const pick = on !== 'in' && ys.length > 0 && h`<div class="row pks"><select class="pk" id="ry" data-go="ry" aria-label="연도 선택">${ys.map(x => h`<option value="${x}" ${x === y ? 'selected' : ''}>${x}년</option>`)}${ys.length > 1 && h`<option value="all" ${y ? '' : 'selected'}>전체 기간</option>`}</select><select class="pk" id="rl" data-go="rl" aria-label="리그 선택">${lgs.length !== 1 && h`<option value="">모든 리그</option>`}${lgs.map(x => h`<option value="${x}" ${x === lg || lgs.length === 1 ? 'selected' : ''}>${x}</option>`)}</select></div>`;
+  const left = T.left > 0 && h`<p class="warn">리그를 나누지 않고 합쳐 둔 ${T.left}경기는 빠졌어요. 그 경기의 박스스코어를 다시 붙여 넣으면 리그별로 나뉘어요.</p>`, xls = staff && T.has && h`<button data-a="msg" data-v="rxls">엑셀용 표</button>`, d1 = y ? md : yd;
+  // 같은 조 결과를 모두 모은 부문은 직접 계산하고, 없는 리그만 게임원에서 옮겨 둔 순위표를 쓴다
+  const grp = peers().filter(p => (!y || p.season === y) && (!lg || p.league === lg)), tm = on === 'rank' && S.tm && peers().find(p => S.tm.startsWith(gkey(p) + '|')), tr = tm && stand(tm).find(r => S.tm === `${gkey(tm)}|${r.name}`);
+  if (tr) return h`${seg('rec', items)}<div class="stk">${vTeam(tm, tr)}</div>`;
+  const ranks = list('base').filter(b => b.rank && !grp.some(p => p.league === lgOf(b.title)) && (!y || (b.year || yr(b.asof)) === y) && (!lg || lgOf(b.title) === lg));
+  return h`${seg('rec', items)}${pick}<div class="stk">${{
+    in: () => h`<div class="g2"><div class="stk">${vFile()}<h2>게임원 기록 붙여 넣기</h2><p class="sub">박스스코어나 일정표 페이지를 전체 복사해서 붙여 넣으세요. 여러 경기를 한 번에 넣어도 되고, 다른 팀 경기는 상대 팀 기록으로 쌓여요.</p><label>기록 연도<select id="py" data-f="py">${[['', '자동 (가장 가까운 해)'], ...[0, 1, 2, 3].map(i => String(+thisY() - i)).map((x, i) => [x, `${x}년${i === 1 ? ' (작년)' : i ? '' : ' (올해)'}`])].map(([k, t]) => h`<option value="${k}" ${(S.f.py || '') === k ? 'selected' : ''}>${t}</option>`)}</select></label><p class="sub">게임원 박스스코어에는 연도가 없어요. 지난 시즌 기록을 넣을 때는 연도를 먼저 골라 주세요.</p><textarea id="paste" data-f="paste" aria-label="박스스코어">${S.f.paste ?? ''}</textarea><div class="row"><button class="pri" data-a="parse">읽기</button>${(S.f.paste || S.parsed) && h`<button data-a="pclear">지우기</button>`}</div>${preview()}<details><summary class="sub">담기 버튼 설치하기</summary><div class="stk" style="padding-top:10px"><p>크롬 북마크에 넣어두면, 게임원 화면에서 한 번 눌러 박스스코어나 일정표를 담을 수 있어요. 어느 팀, 어느 리그 화면이든 똑같이 써요.</p><ol style="margin:0;padding-left:20px"><li>아래 버튼으로 코드를 복사해요.</li><li>크롬 북마크 관리자(Ctrl+Shift+O)에서 새 북마크를 추가해요.</li><li>이름은 '게임원 담기', URL에는 복사한 코드를 붙여 넣어요.</li><li>게임원 화면을 넘기며 누르고, 다 담으면 여기에 한 번만 붙여 넣어요.</li></ol><button data-a="mark">버튼 코드 복사</button><p class="sub">이미 담은 화면에서 다시 누르면 모두 비울 수 있어요.</p></div></details></div><div class="stk">${list('box').length > 0 && h`<h2>저장한 박스스코어 ${list('box').length}경기</h2><div class="chk">${list('box').sort((a, b) => b.d.localeCompare(a.d)).slice(0, S.more ? 9999 : 20).map(b => h`<div><span><b>${b.teams[0].name} ${b.teams[0].r}:${b.teams[1].r} ${b.teams[1].name}</b><small>${b.d} · ${b.league}</small></span><button data-a="bdel" data-v="${b.id}">${S.arm === b.id ? '한 번 더' : '삭제'}</button></div>`)}</div>${list('box').length > 20 && h`<button data-a="more">${S.more ? '최근 20경기만 보기' : `모두 보기`}</button>`}`}</div></div>`,
+    sum: () => T.res.length ? h`${kpis(T)}${left}<h2>연도·리그별 정리</h2><div class="scroll" tabindex="0"><table class="yl"><thead><tr><th class="name">구분</th><th>전적</th><th>득점</th><th>실점</th><th>타율</th><th>방어율</th></tr></thead><tbody>${sumRows(ys).map(r => h`<tr class="${r.lg ? 'in' : ''} ${r.y === y && r.lg === lg ? 'me' : ''}"><td class="name"><button data-a="rset" data-v="${r.y}|${r.lg}">${r.lg ? '└ ' + r.lg : r.y + '년'}</button></td><td>${wl(r.T)}</td><td>${r.T.rs}</td><td>${r.T.ra}</td><td>${tavg(r.T)}</td><td>${era(r.T)}</td></tr>`)}</tbody></table></div><p class="sub">줄을 누르면 그 연도와 리그의 기록만 볼 수 있어요. 몰수와 기권은 전적에만 넣고 득점, 실점, 개인 기록에서는 뺐어요. 콜드게임은 모두 넣어요. 연도가 적힌 분류는 그 연도로, 나머지 1, 2월 경기는 앞 시즌으로 봐요. 방어율은 7이닝 기준이에요.</p>` : none,
+    bat: () => T.has ? h`${kpis(T)}${left}${batTable(T)}${xls}` : h`${left}${none}`,
+    pit: () => T.has ? h`${left}${pitTable(T)}<p class="sub">방어율은 7이닝 기준이에요.</p>${xls}` : h`${left}${none}`,
+    rank: () => h`${grp.length > 0 && h`<div class="seg" role="group" aria-label="순위표 보기">${[['a', '승점'], ['b', '타격'], ['c', '투수·수비']].map(([v, t]) => h`<button data-a="cset" data-v="${v}" data-p="rs" aria-pressed="${S.rs === v}">${t}</button>`)}</div>${grp.map(rankTable)}<p class="sub">팀 이름을 누르면 자세한 기록이 나오고, 항목을 누르면 내림차순과 오름차순이 바뀌어요.</p>`}${ranks.map(b => h`<h2>${b.title}</h2><p class="sub">게임원 ${yd(b.asof)} 확인 (승점제)</p><div class="scroll"><table><thead><tr><th class="name">팀</th><th>순위</th><th>경기</th><th>승</th><th>패</th><th>무</th><th>승점</th></tr></thead><tbody>${b.rank.split('\n').map(l => l.split(',')).map(c => h`<tr class="${same(c[1], US) ? 'me' : ''}"><td class="name">${c[1]}</td><td>${c[0]}</td>${c.slice(2).map(x => h`<td>${x}</td>`)}</tr>`)}</tbody></table></div>`)}${!ranks.length && !grp.length && h`<div class="emp0">이 연도와 리그의 순위표가 없어요. 같은 조 팀의 결과를 모두 모은 시즌만 순위를 만들 수 있어요.</div>`}`,
+    res: () => h`<h2>경기 결과 ${T.res.length}경기</h2>${left}<div class="scroll"><table><tbody>${T.res.slice().reverse().map(r => h`<tr><td class="name">${d1(r.d)} ${r.opp}</td><td>${r.us}:${r.them}</td><td>${how(r)}${r.r}</td><td class="sub">${r.nobox && !r.ff ? '개인 기록 입력 전' : ''}</td></tr>`)}</tbody></table></div>
+  <p class="sub">몰수와 기권은 개인 기록과 경기당 득점·실점에서 뺐어요. 콜드게임은 모두 넣어요.</p>`
+  }[on]()}</div>`;
+}
+
+/* ---------- 상대 ---------- */
+// 한 팀의 경기별 박스스코어 (앱에 붙여 넣은 경기만 자세히, 합산 기록에만 있는 경기는 점수만)
+function byGame(T) {
+  const bx = keep('boxes', () => list('box').sort((a, z) => a.d.localeCompare(z.d))), out = T.res.slice().reverse(); bx.forEach(b => { const i = b.teams.findIndex(t => same(t.name, T.name)); if (i >= 0 && T.ok(b.d, b.league, b.div) && !out.some(r => r.d === b.d && same(r.opp, b.teams[1 - i].name))) out.push({ d: b.d, opp: b.teams[1 - i].name, us: b.teams[i].r, them: b.teams[1 - i].r, r: '' }); });
+  out.sort((a, z) => z.d.localeCompare(a.d)); if (!out.length) return '';
+  return h`<div class="gl">${out.map(r => {
+    const bs = bx.filter(x => x.d === r.d && x.teams.some(t => same(t.name, T.name)) && x.teams.some(t => same(t.name, r.opp))), b = bs.find(x => x.teams.find(t => same(t.name, T.name)).r === r.us) || bs[0], head = h`<b>${yd(r.d)} ${r.opp}</b> ${r.us}:${r.them} ${how(r)}${r.r}`;
+    if (!b || b.forfeit || r.ff) return h`<p>${head}<small>${b?.forfeit || r.ff ? how(r) + ' 경기, 전적에만 반영' : '점수만 있음'}</small></p>`;
+    const m = b.teams.find(t => same(t.name, T.name)), B = rows(m.bat, XB), P = rows(m.pit, XP);
+    return h`<details><summary>${head}<small>선발 ${P[0]?.name || '-'} · 안타 ${m.h} · 실책 ${m.e} · 도루 ${sum(B, x => x.SB)}</small></summary><div class="scroll"><table><thead><tr><th class="name">타순</th>${['위치', '타석', '타수', '안타', '타점', '득점', '도루', '사사구', '삼진'].map(x => h`<th>${x}</th>`)}</tr></thead><tbody>${B.map(x => h`<tr><td class="name">${x.start ? x.order + '. ' : '└ '}${x.name}</td><td>${x.pos ? KP[x.pos] : '교체'}</td>${[x.PA, x.AB, x.H, x.RBI, x.R, x.SB, x.BB + x.HBP, x.K].map(y => h`<td>${y}</td>`)}</tr>`)}</tbody></table></div><p class="sub">${P.map(x => `${x.name} ${ip(x.outs)}이닝 ${x.R}실점(자책 ${x.ER}) 피안타 ${x.H} 사사구 ${x.BB + x.HBP} 삼진 ${x.K}`).join(' / ')}</p></details>`; })}</div>`;
+}
+/* 타구 방향: 기록지의 수비 위치 표기로 나눈다. 좌측 = 3루·유격·좌익·좌중, 우측 = 1루·2루·우익·우중 */
+const ZN = [['LF', '좌익', 13, 27, 'L'], ['LC', '좌중', 31, 16, 'L'], ['CF', '중견', 50, 12, 'C'], ['RC', '우중', 69, 16, 'R'], ['RF', '우익', 87, 27, 'R'], ['3B', '3루', 17, 58, 'L'], ['SS', '유격', 35, 42, 'L'], ['2B', '2루', 65, 42, 'R'], ['1B', '1루', 83, 58, 'R'], ['P', '투수', 50, 60, 'C'], ['C', '포수', 50, 89, 'C']];
+const zone = w => /^좌중/.test(w) ? 'LC' : /^우중/.test(w) ? 'RC' : { 좌: 'LF', 우: 'RF', 중: 'CF', 유: 'SS', 3: '3B', 2: '2B', 1: '1B', 투: 'P', 포: 'C' }[w[0]] || '';
+const side = w => ZN.find(z => z[0] === zone(w))?.[4], isHit = w => /안$|안타$|루타$|[^\d]\d$|홈/.test(w), isGr = w => /땅|내안|번/.test(w), isFl = w => /플|직/.test(w);
+/* 사람별 특징. 10개 이상이면 배지, 5~9개는 점선 배지(참고), 5개 미만은 판단하지 않는다 */
+const SD = { L: ['좌측', '← 좌측', '3루·유격·좌익'], C: ['가운데', '↑ 가운데', '투수·중견'], R: ['우측', '우측 →', '1루·2루·우익'] };
+const isOut = w => ['LF', 'LC', 'CF', 'RC', 'RF'].includes(zone(w)), isIn = w => /내안/.test(w), xb = w => /홈/.test(w) ? 4 : +(w.match(/[^\d]([23])$/)?.[1] || 0);
+function traits(W) {
+  const n = W.length, c = { L: 0, C: 0, R: 0 }; W.forEach(w => c[side(w)]++);
+  const top = Object.keys(c).sort((x, y) => c[y] - c[x])[0], one = c[top] * 2 >= n ? top : '', gr = W.filter(isGr).length, of = W.filter(isOut).length, inn = W.filter(isIn).length, ex = W.filter(xb), few = n < 10 ? ' q' : '';
+  const tags = [[one ? SD[one][1] : '↔ 스프레이', (one ? 'b' : 'j') + few], gr * 2 >= n && ['땅볼', 'c' + few], of >= n * .65 && ['외야', 'c' + few], inn > 2 && ['내야안타', 'c'], ex.length > 2 && ['장타', 'c']].filter(Boolean);
+  const opp = one === 'L' ? 'R' : one === 'R' ? 'L' : '', z = ZN.map(([k, t]) => [t, W.filter(w => zone(w) === k).length]).filter(x => x[1] > 2 && x[1] * 4 >= n).sort((x, y) => y[1] - x[1]).slice(0, 2);
+  const kinds = [[2, '2루타'], [3, '3루타'], [4, '홈런']].map(([k, t]) => [t, ex.filter(w => xb(w) === k).length]).filter(x => x[1]);
+  const text = [one ? `${n}개 중 ${c[one]}개가 ${SD[one][2]} 쪽이에요.` : `좌측 ${c.L}개, 가운데 ${c.C}개, 우측 ${c.R}개로 한쪽에 몰리지 않아요.`, opp && c[opp] < 2 && `${SD[opp][0]} 타구는 ${c[opp] ? '1개뿐이에요.' : '없었어요.'}`, z.length > 0 && (z.length > 1 ? `수비 위치로는 ${z.map(([t, x]) => `${t} ${x}개`).join(', ')}가 가장 많아요.` : `수비 위치로는 ${z[0][0]} 쪽이 ${z[0][1]}개로 가장 많아요.`), inn > 2 && `내야안타가 ${inn}개 있어요.`, ex.length > 0 && (kinds.length > 1 ? `장타가 ${ex.length}개(${kinds.map(([t, x]) => `${t} ${x}`).join(', ')}) 있어요.` : `${kinds[0][0]}${kinds[0][0] === '홈런' ? '이' : '가'} ${ex.length}개 있어요.`)].filter(Boolean).join(' ');
+  return { tags, text };
+}
+const tagRow = t => t.tags.map(([x, k]) => h`<span class="tag ${k}">${x}</span>`);
+function spray(T) {
+  if (!T.bip.length) return '';
+  const cnt = {}; T.bip.forEach(x => (cnt[x.n] ||= []).push(x.w));
+  const nm = Object.entries(cnt).sort((a, z) => z[1].length - a[1].length), who = cnt[S.bp] ? S.bp : '', W = who ? cnt[who] : T.bip.map(x => x.w), n = W.length, pct = k => Math.round(W.filter(w => side(w) === k).length / n * 100), mx = Math.max(...ZN.map(z => W.filter(w => zone(w) === z[0]).length));
+  const many = nm.filter(x => x[1].length > 4);
+  return h`<div class="g2 sp2"><div class="stk"><div class="bp" role="group" aria-label="타자 선택">${[['', T.bip.map(x => x.w)], ...nm.filter(x => x[1].length > 4)].map(([k, w]) => { const [d, ...more] = traits(w).tags, p = z => Math.round(w.filter(y => side(y) === z).length / w.length * 100); return h`<button data-a="bp" data-v="${k}" aria-pressed="${who === k}"><span class="nm">${k || '전체'}<small>${w.length}개</small></span><span class="tag ${d[1]}">${d[0]}</span><small>${k ? more.map(x => x[0]).join(' · ') : `좌 ${p('L')}% · 우 ${p('R')}%`}</small></button>`; })}</div>${nm.some(x => x[1].length < 5) && h`<div class="bps" role="group" aria-label="표본이 적은 타자"><span class="sub">표본 적음</span>${nm.filter(x => x[1].length < 5).map(([k, w]) => h`<button data-a="bp" data-v="${k}" aria-pressed="${who === k}">${k}<small>${w.length}</small></button>`)}</div>`}</div>
+  <div class="stk"><div class="field ro low">${grass}${ZN.map(([k, t, x, y]) => { const a = W.filter(w => zone(w) === k); return h`<div class="zn" style="left:${x}%;top:${y}%;--o:${a.length ? .35 + .65 * a.length / mx : 0}"><b class="big">${a.length}</b>${t}${a.length > 0 && h`<small>안타 ${a.filter(isHit).length}</small>`}</div>`; })}</div><div class="lcr">${[['L', '좌측'], ['C', '가운데'], ['R', '우측']].map(([k, t]) => h`<div style="flex:${Math.max(pct(k), 20)}"><b class="big">${pct(k)}%</b>${t}</div>`)}</div>
+  <div class="tr">${who ? h`<p><b>${who}</b>${n > 4 && tagRow(traits(W))}</p>` : ''}${who && n > 4 && h`<p>${traits(W).text}</p>`}<p class="sub">${who || '팀 전체'} ${n}개 중 안타 ${W.filter(isHit).length}개, 땅볼·내야안타 ${W.filter(isGr).length}개, 뜬공·직선타 ${W.filter(isFl).length}개, 상대 실책 ${W.filter(w => /실$/.test(w)).length}개${n < 10 ? '. 10개 미만이라 참고만 하세요.' : '.'}</p></div></div></div>
+  ${many.length > 0 && h`<details><summary class="sub">타자별 설명 모두 보기</summary><div class="trs">${many.map(([k, w]) => { const t = traits(w); return h`<div class="tr"><p><b>${k}</b>${tagRow(t)}</p><p>${t.text}</p></div>`; })}</div></details>`}
+  <details><summary class="sub">배지 기준과 읽는 법</summary><p class="sub">타구 절반 이상이 한 방향이면 좌측·가운데·우측, 아니면 스프레이예요. 땅볼은 땅볼과 내야안타가 절반 이상, 외야는 외야로 간 타구가 65% 이상, 내야안타와 장타는 각각 3개 이상일 때 붙어요. 점선 배지는 타구가 5~9개라 참고만 하세요. 좌측과 우측은 포수가 보는 방향이에요. 기록지에 적힌 수비 위치 기준이라 정확한 낙구 지점은 아니고, 좌타·우타는 기록에 없어요. 삼진과 사사구는 빠지고, 박스스코어를 넣은 경기만 계산해요.</p></details>`;
+}
+function vOpp() {
+  const nm = [], push = n => { if (n && !same(n, US) && !nm.some(x => same(x, n))) nm.push(n); };
+  games().filter(g => g.d >= today()).forEach(g => push(g.opp)); list('base').forEach(b => push(b.team)); list('box').forEach(b => b.teams.forEach(t => push(t.name))); sched().forEach(x => { push(x.a); push(x.b); }); games().forEach(g => push(g.opp)); team(US).res.slice().reverse().forEach(r => push(r.opp));
+  if (!nm.length) return h`<div class="emp0">상대 팀 기록이 없어요.</div>`;
+  const n = nm.find(x => same(x, S.opp)) || nm[0], all = team(n), [last, now] = span2();
+  // 기본은 작년과 올해를 합친 기록. 그 두 해에 기록이 없고 더 오래된 기록만 있으면 전체 기간
+  const yv = S.oy || (all.res.length && !all.ys.some(y => span2().includes(y)) ? 'all' : '2'), ysOf = v => v === '2' ? span2() : v === 'all' ? null : [v], cntOf = v => { const z = team(n, { ys: ysOf(v) }); return z.res.length ? z.res.length + '경기' : '없음'; };
+  const Y = team(n, { ys: ysOf(yv) }), lg = Y.lgs.includes(S.ol) ? S.ol : '', Z = lg ? team(n, { ys: ysOf(yv), lg }) : Y, dv = Z.divs.includes(S.div) ? S.div : '', T = dv ? team(n, { ys: ysOf(yv), lg, div: dv }) : Z, sc = list('scout').find(s => same(s.team, n)), hh = team(US).res.filter(r => same(r.opp, n)), staff = S.view === 'staff', memo = staff && isHead(), to = T.res[T.res.length - 1]?.d;
+  // 같은 조 명단을 받아 두었으면 다음 상대, 같은 조, 그 밖의 팀으로 나눠 보여 준다
+  const put = new Set(), pickup = a => a.filter(x => !put.has(x) && put.add(x)), soon = games().filter(g => g.d >= today() && !g.ex), groups = !peers().length ? [] : [['다음 상대', pickup(nm.filter(x => soon.some(g => same(g.opp, x))))], ...peers().map(p => [`${p.league} 같은 조`, pickup(nm.filter(x => p.teams.some(t => same(t, x))).sort((a, z) => a.localeCompare(z, 'ko')))]), ['그 밖의 팀', pickup(nm)]].filter(x => x[1].length), opt = x => h`<option value="${x}" ${x === n ? 'selected' : ''}>${x} · ${has(x)}</option>`;
+  const has = x => (z => z.has ? (z.m < z.res.length ? `${z.res.length}경기 중 ` : '') + z.m + '경기 기록' : z.res.length ? '점수만 ' + z.res.length + '경기' : '기록 없음')(recent(x)), items = [['sum', '요약'], ['bat', '타자'], ...(T.bip.length ? [['dir', '타구']] : []), ...(T.pit.length ? [['pit', '투수']] : []), ['game', '경기'], ['memo', '메모']], on = items.some(x => x[0] === S.seg.opp) ? S.seg.opp : 'sum';
+  return h`<div class="row pks"><select class="pk" id="po" data-go="opp" aria-label="상대 팀 선택">${groups.length > 1 ? groups.map(([g, a]) => h`<optgroup label="${g}">${a.map(opt)}</optgroup>`) : nm.map(opt)}</select></div><div class="row pks fl"><select class="pk" id="oy" data-go="oy" aria-label="기록 기간">${[['2', `작년+올해`], [now, `올해 ${now}`], [last, `작년 ${last}`], ...(all.ys.some(y => !span2().includes(y)) ? [['all', '전체 기간']] : [])].map(([v, t]) => h`<option value="${v}" ${v === yv ? 'selected' : ''}>${t} · ${cntOf(v)}</option>`)}</select>${Y.lgs.length > 1 && h`<select class="pk" id="ol" data-go="ol" aria-label="리그">${['', ...Y.lgs].map(x => h`<option value="${x}" ${lg === x ? 'selected' : ''}>${x || '모든 리그'}</option>`)}</select>`}${Z.divs.length > 1 && h`<select class="pk" id="pd" data-go="div" aria-label="부문">${['', ...Z.divs].map(x => h`<option value="${x}" ${dv === x ? 'selected' : ''}>${x || '모든 부문'}</option>`)}</select>`}</div>
+  <p class="sub" style="margin-bottom:10px">${hh.length ? '우리와 맞대결: ' + hh.map(r => `${yd(r.d)} ${r.us}:${r.them} ${r.r}`).join(', ') : '우리와 맞대결 기록이 없어요.'}${to ? ` · 상대 기록은 ${yd(to)} 경기까지` : ''}${T.divs.length === 1 ? ` · ${T.divs[0]}` : ''}</p>
+  ${T.left > 0 && h`<p class="warn">합쳐 둔 기록이라 나눌 수 없는 ${T.left}경기는 빠졌어요.</p>`}${staff && yv === '2' && !Y.ys.includes(last) && h`<p class="sub" style="margin-bottom:10px">작년(${last}) 기록은 아직 없어요. 기록 탭 붙여 넣기에서 ${last}년을 고르고 넣으면 여기에 함께 쌓여요.</p>`}
+  ${T.has ? h`${h`<div class="seg" role="group" aria-label="보기 선택">${items.map(([v, t]) => h`<button class="${v === 'memo' ? 'mo' : v === 'sum' && on === 'memo' ? 'alt' : ''}" data-a="seg" data-v="${v}" data-p="opp" aria-pressed="${on === v}">${t}</button>`)}</div>`}<div class="stk">${{
+    sum: (pts = points(T)) => h`${kpis(T)}<div class="g2 two" data-on="${on === 'memo' ? 2 : 1}"><div class="stk p1"><h2>공략 포인트</h2><ul class="pts">${pts.map(([a, b]) => h`<li><b>${a}</b>${b}</li>`)}</ul>${pts.out > 0 && h`<p class="sub">지난 시즌에만 뛴 ${pts.out}명은 뺐어요. 타자, 투수 메뉴에는 나와요.</p>`}${versus(T, team(US, { ys: ysOf(yv) }))}</div><div class="stk p2"><h2>감독 메모</h2>${memo ? h`<textarea id="smemo" data-f="smemo" style="min-height:220px" aria-label="감독 메모">${S.f.smemo ?? sc?.text ?? ''}</textarea><button data-a="smemo" data-v="${n}">메모 저장</button><p class="sub">저장한 메모는 팀원 화면에도 보여요.</p>` : h`<p class="memo">${sc?.text || '아직 메모가 없어요.'}</p>`}</div></div>`,
+    bat: () => h`${batTable(T, 1)}<p class="sub">OPS 1.30 이상은 경계, 사사구 30% 이상은 볼넷 금지, 삼진 25% 이상이거나 타율 .250 이하는 공략이에요.</p>`,
+    dir: () => spray(T), pit: () => pitTable(T), game: () => byGame(T)
+  }[on === 'memo' ? 'sum' : on]()}</div>` : h`<div class="stk">${T.res.length > 0 && kpis(T)}<div class="emp0">${all.has ? '고른 기간에는 개인 기록이 없어요.' : staff ? '이 팀의 박스스코어를 기록 탭에 붙여 넣으면 분석이 만들어져요.' : '아직 이 팀의 기록이 없어요.'}</div>${byGame(T)}</div>`}`;
+}
+
+/* ---------- 선수단 ---------- */
+function vMan() {
+  const y = team(US).ys[0], T = team(US, { ys: y ? [y] : null });
+  return h`<div class="stk">${isHead() && !players().length && h`<div class="cardx"><h3>지금까지 쓰던 자료 넣기</h3><p class="sub">받은 자료 파일(rubberducks-data.json)을 고르면 선수단, 경기, 기록이 한 번에 들어가요.</p><input type="file" id="dbfile" accept="application/json,.json" aria-label="자료 파일"></div>`}<div class="row sp"><h2>선수단 ${players().length}명</h2><button data-a="padd">+ 선수 추가</button></div><div class="mg">${players().map(p => { const r = T.bat.find(x => x.name === p.name), a = attend(p.id), st = D.staff[p.id] || {}, n = benched(p.id, '9999'), sick = st.st && st.st !== '정상' ? st.st : '';
+    if (S.ed === p.id) return h`<div class="cardx"><div class="row sp"><h3>${p.name}</h3><button data-a="ped" data-v="">닫기</button></div><div class="f2"><label>이름<input id="p_name" data-f="p_name" value="${S.f.p_name ?? p.name}"></label><label>등번호<input id="p_no" data-f="p_no" value="${S.f.p_no ?? p.no}"></label></div><div><p class="sub">가능 포지션 (누른 순서대로 우선)</p><div class="poss">${POS.map(k => h`<button data-a="ppos" data-v="${k}" data-p="${p.id}" aria-pressed="${(p.pos || []).includes(k)}">${KP[k]}</button>`)}</div></div><div><p class="sub">상태 (운영진만 봐요)</p><div class="poss">${['정상', '부상', '휴식'].map(k => h`<button data-a="pst" data-v="${k}" data-p="${p.id}" aria-pressed="${(st.st || '정상') === k}">${k}</button>`)}</div></div><label>메모 (운영진만 봐요)<input id="p_note" data-f="p_note" value="${S.f.p_note ?? st.note ?? ''}"></label><div class="row sp"><button data-a="poff" data-v="${p.id}">${S.arm === p.id ? '한 번 더 누르면 명단에서 빠져요' : '명단에서 빼기'}</button><button class="pri" data-a="psv" data-v="${p.id}">저장</button></div></div>`;
+    return h`<button data-a="ped" data-v="${p.id}"><span class="nm">${p.name}<small>${p.no}</small></span><small>${(p.pos || []).map(k => KP[k].replace('수', '')).join('·') || '포지션 미입력'}</small><small>${r ? `${r.G}경기 ${r.PA}타석` : '기록 없음'}${r ? h`<span class="wide"> · 경기당 ${(r.PA / r.G).toFixed(1)}</span>` : ''}${a.y ? ` · 참석 ${a.y} 선발 ${a.s}` : ''}</small>${(sick || n > 0) && h`<small class="warn">${[sick, n > 1 ? `${n}경기 연속 대기` : n ? '직전 경기 대기' : ''].filter(Boolean).join(' · ')}</small>`}${st.note && h`<small>메모: ${st.note}</small>`}</button>`; })}</div><p class="sub">선수를 누르면 고칠 수 있어요. 타석은 ${y ? y + '년' : ''} 기록, 참석과 선발은 이 앱에서 라인업을 공개한 경기부터 세요.</p></div>`;
+}
+
+/* ---------- 유니폼 신청: 키와 몸무게가 있어 운영진만 읽고 쓴다 ---------- */
+const orders = sent => list('uniform').filter(o => !!o.sent === sent).sort((a, b) => sent ? b.sent.localeCompare(a.sent) || b.at - a.at : a.at - b.at);
+// 쓰고 있는 배번 → 쓰는 사람. 본인 번호는 빼고 본다.
+const usedNo = (name = '', id = '') => { const m = new Map(); players().forEach(p => p.no && norm(p.name) !== norm(name) && m.set(String(p.no), p.name)); list('uniform').forEach(o => o.no && o.id !== id && norm(o.name) !== norm(name) && !m.has(o.no) && m.set(o.no, o.name + ' 신청')); return m; };
+const pickNo = (o, id) => { const u = usedNo(o.name, id); return [o.no1, o.no2].find(n => n && !u.has(n)) || ''; };
+const issues = o => { const u = usedNo(o.name, o.id), want = [o.no1, o.no2].filter(Boolean), miss = Uniform.missing(o), a = []; if (o.no && u.has(o.no)) a.push(`배번 ${o.no}(${u.get(o.no)}): 이미 쓰는 번호예요`); if (!o.no && want.length) { miss.splice(miss.indexOf('배번'), 1); a.push(`희망 배번 ${want.map(n => `${n}(${u.get(n) || '확인 필요'})`).join(', ')}: 이미 쓰는 번호예요`); } if (miss.length) a.push(`빠진 항목: ${miss.join(', ')}`); return a; };
+const ready = () => orders(false).filter(o => !issues(o).length);
+const uLine = o => [[o.cm && o.cm + 'cm', o.kg && o.kg + 'kg'].filter(Boolean).join(' '), o.top && '상의 ' + o.top, o.arm && '겨트 ' + o.arm, o.bot && '하의 ' + o.bot, [o.fit, o.style].filter(Boolean).join(' '), o.quilt && '누빔 ' + o.quilt, o.hook && '고리 ' + o.hook, o.cap && '모자 ' + o.cap, o.back, o.brim && '챙 ' + o.brim, o.capno && '모자 배번 ' + o.capno, o.logo && '헬멧 로고 ' + o.logo].filter(Boolean).join(' · ');
+function uRow(o) {
+  const bad = o.sent ? [] : issues(o), open = S.ed === o.id, on = players().some(p => norm(p.name) === norm(o.name));
+  return h`<div><span><b>${o.name || '이름 없음'} <span class="sub">${o.no}</span></b><small>${uLine(o) || '아직 적은 내용이 없어요.'}</small>${!o.sent && o.no && o.no === o.no2 && o.no1 && o.no1 !== o.no2 && h`<small>1지망 ${o.no1}번은 이미 쓰고 있어 2지망으로 정했어요.</small>`}${bad.map(x => h`<small class="warn">${x}</small>`)}${o.sent && h`<small>${md(o.sent)} 업체 전달</small>`}</span><button data-a="ued" data-v="${open ? '' : o.id}" aria-expanded="${open}">${open ? '닫기' : '고치기'}</button>
+  ${open && h`<div class="cardx" style="flex:1 0 100%"><div class="f2">${Uniform.FIELDS.map(f => { const v = S.f['u_' + f.k] ?? o[f.k] ?? '', id = 'u_' + f.k; return h`<label>${f.t}${f.k === 'kg' ? ' (kg)' : f.k === 'cm' ? ' (cm)' : ''}${f.o ? h`<select id="${id}" data-f="${id}">${['', ...f.o].map(x => h`<option value="${x}" ${x === v ? 'selected' : ''}>${x || '선택'}</option>`)}</select>` : h`<input id="${id}" data-f="${id}" value="${v}" placeholder="${f.k === 'quilt' ? '없음 또는 위치' : ''}">`}</label>`; })}</div><div class="row sp"><button data-a="udel" data-v="${o.id}">${S.arm === o.id ? '한 번 더 누르면 지워져요' : '신청 삭제'}</button><button class="pri" data-a="usv" data-v="${o.id}">저장</button></div></div>`}
+  ${!open && (o.sent || (!on && o.name && o.no && !bad.length)) && h`<div class="row" style="flex:1 0 100%">${!on && o.name && o.no && !bad.length && h`<button data-a="uadd" data-v="${o.id}">선수단에 추가</button>`}${o.sent && h`<button data-a="uback" data-v="${o.id}">전달 전으로</button>`}</div>`}</div>`;
+}
+/* ---------- 취합: 단톡 투표와 유니폼 답장을 한 칸에서 받는다 ---------- */
+function votePreview(g) {
+  const { items, unknown, changed, assumed } = S.vp, by = v => items.filter(x => x.v === v), diff = g ? items.filter(x => { const o = vote(g.id, x.p); return o && o.v !== x.v; }) : [];
+  return h`<div class="cardx" id="vprev"><h3>${g ? `${md(g.d)} ${g.opp}전에 ${items.length}명을 넣을까요?` : '넣을 경기를 먼저 추가해 주세요'}</h3>${g?.ex && h`<p class="warn">지금 고른 경기는 예시예요. 실제 경기를 추가한 뒤 골라 주세요.</p>`}
+  <div class="names">${Object.entries(VT).map(([k, t]) => by(k).length > 0 && h`<p><b>${t} ${by(k).length}</b>${by(k).map(x => pn(x.p) + (x.m ? `(${x.m})` : '')).join(', ')}</p>`)}</div>
+  ${assumed > 0 && h`<p class="warn">참석인지 불참인지 적혀 있지 않은 ${assumed}명은 참석으로 봤어요.</p>`}${changed.length > 0 && h`<p class="warn">답이 두 번 나와 나중 것으로 넣었어요: ${changed.map(pn).join(', ')}</p>`}${diff.length > 0 && h`<p class="warn">저장된 답과 달라요: ${diff.map(x => `${pn(x.p)} ${VT[vote(g.id, x.p).v]} → ${VT[x.v]}`).join(', ')}</p>`}${unknown.length > 0 && h`<p class="warn">선수단에 없는 이름이라 빠져요: ${unknown.join(', ')}</p>`}
+  <div class="row sp"><button data-a="vcancel">취소</button><button class="pri" data-a="vsave" ${g && items.length ? '' : 'disabled'}>저장</button></div></div>`;
+}
+function vCollect() {
+  const g = cur(), c = g && tally(g), a = orders(false), done = orders(true), ok = ready(), logo = ok.filter(o => o.logo === 'O').length;
+  return h`${vLogins()}<div class="stk" style="margin-bottom:18px"><h2>받은 답 붙여 넣기</h2><p class="sub">단톡 투표 결과나 답글, 유니폼 답장을 그대로 넣으세요. 어느 쪽인지 알아서 나눠요. 투표와 유니폼은 따로 넣어 주세요.</p><textarea id="upaste" data-f="upaste" aria-label="받은 답" style="min-height:72px">${S.f.upaste ?? ''}</textarea><div class="row"><button class="pri" data-a="cparse">정리하기</button></div>${S.vp && votePreview(g)}</div>
+  ${seg('col', [['1', '참석 투표'], ['2', `유니폼 신청 ${a.length}명`]], 1)}<div class="g2 two" data-on="${S.seg.col}"><section class="stk p1"><h2>참석 투표</h2>${g ? h`${strip(g, 1)}${counts(c)}<div class="names">${[['yes', '참석'], ['no', '불참'], ['maybe', '미정'], ['none', '미응답']].map(([k, t]) => c[k].length > 0 && h`<p><b>${t}</b>${c[k].map(p => p.name + (vote(g.id, p.id)?.m ? `(${vote(g.id, p.id).m})` : '')).join(', ')}</p>`)}</div><div class="row"><button class="pri" data-a="msg" data-v="ask">투표 요청 문구</button><button data-a="msg" data-v="who">취합 결과 문구</button></div>` : h`${nogame()}<button data-a="tab" data-v="game">경기 추가하러 가기</button>`}</section>
+  <section class="stk p2"><h2>유니폼 신청 ${a.length}명</h2>${a.length ? h`<div class="chk uo">${a.map(uRow)}</div>` : h`<div class="emp0">아직 들어온 신청이 없어요. 양식을 보내고 받은 답장을 위에 붙여 넣으세요.</div>`}
+  ${a.length > 0 && h`<p class="sub">${ok.length ? `${ok.length}명 전달 가능${logo ? `, 헬멧 로고 추가금 ${won(logo * Uniform.FEE)}` : ''}.` : ''}${a.length > ok.length ? ` 확인이 필요한 ${a.length - ok.length}명은 전달 문구에서 빠져요.` : ''}</p>`}
+  <div class="row"><button class="${ok.length ? '' : 'pri'}" data-a="msg" data-v="uform">신청 양식</button><button data-a="unew">직접 적기</button>${ok.length > 0 && h`<button class="pri" data-a="msg" data-v="uven">업체 전달 문구</button><button data-a="msg" data-v="uxls">엑셀용 표</button><button data-a="usent">${ok.length}명 전달 완료로 표시</button>`}</div>
+  ${done.length > 0 && h`<h3>전달한 신청 ${done.length}명</h3><div class="chk uo">${done.map(uRow)}</div>`}<p class="sub">신청 내용은 운영진만 볼 수 있어요. 유니폼을 받은 뒤 삭제하면 키와 몸무게도 함께 지워져요.</p></section></div>`;
+}
+
+/* ---------- 총무 ---------- */
+function vMoney() {
+  const ym = S.f.ym || today().slice(0, 7), du = D.dues[ym] || { amount: 0, paid: {} }, P = players(), paid = P.filter(p => du.paid?.[p.id] === 'y'), fr = P.filter(p => du.paid?.[p.id] === 'x'), owe = P.filter(p => !du.paid?.[p.id]);
+  const dt = sum(list('dues'), d => d.amount * Object.values(d.paid || {}).filter(x => x === 'y').length), led = list('ledger').sort((a, b) => b.d.localeCompare(a.d)), inn = sum(led.filter(x => x.t === 'in'), x => x.amt), out = sum(led.filter(x => x.t === 'out'), x => x.amt);
+  const g = cur(), gy = g ? going(g.id).length : 0, c = +S.f.cost || 0, each = gy ? Math.ceil(c / gy / 100) * 100 : 0;
+  return h`${seg('money', [['1', '회비'], ['2', '장부·경기비']], 1)}<div class="g2 two" data-on="${S.seg.money}"><div class="stk p1"><div class="money"><p class="sub">남은 돈</p><b class="big">${won(dt + inn - out)}</b><p class="sub">회비 ${won(dt)} + 다른 수입 ${won(inn)} - 지출 ${won(out)}</p></div>
+  <h2>월 회비</h2><div class="f2"><label>달<input type="month" id="ym" data-f="ym" value="${ym}"></label><label>1인 금액<div class="row" style="flex-wrap:nowrap"><input type="number" inputmode="numeric" id="due" data-f="due" value="${S.f.due ?? (du.amount || '')}" placeholder="예: 30000"><button data-a="due" data-v="${ym}">저장</button></div></label></div>
+  <p><b>납부 ${paid.length}명</b> · 미납 ${owe.length}명${fr.length ? ` · 면제 ${fr.length}명` : ''}${du.amount ? ` · 걷힌 돈 ${won(paid.length * du.amount)}` : ''}</p>
+  <div class="dues">${P.map(p => { const v = du.paid?.[p.id]; return h`<button class="${v || ''}" data-a="paid" data-v="${p.id}" data-p="${ym}">${p.name}<small>${v === 'y' ? '납부' : v === 'x' ? '면제' : '미납'}</small></button>`; })}</div><p class="sub">누를 때마다 미납, 납부, 면제 순으로 바뀌어요.</p><button data-a="msg" data-v="due" ${owe.length && du.amount ? '' : 'disabled'}>미납 안내 문구</button></div>
+  <div class="stk p2"><h2>수입·지출 적기</h2><div class="f2"><label>날짜<input type="date" id="l_d" data-f="l_d" value="${S.f.l_d ?? today()}"></label><label>구분<select id="l_t" data-f="l_t">${[['out', '지출'], ['in', '수입']].map(([k, t]) => h`<option value="${k}" ${(S.f.l_t || 'out') === k ? 'selected' : ''}>${t}</option>`)}</select></label><label>항목<select id="l_c" data-f="l_c">${['리그비', '구장비', '심판비', '용병비', '장비', '회식', '이월금', '기타'].map(k => h`<option ${(S.f.l_c || '리그비') === k ? 'selected' : ''}>${k}</option>`)}</select></label><label>금액<input type="number" inputmode="numeric" id="l_a" data-f="l_a" value="${S.f.l_a ?? ''}"></label><label class="full">내용<input id="l_m" data-f="l_m" value="${S.f.l_m ?? ''}"></label></div><button class="pri" data-a="ladd">장부에 추가</button>
+  ${g && h`<div class="cardx"><h3>경기비 나누기</h3><p class="sub">${md(g.d)} ${g.opp}전 참석 ${gy}명 기준. 경기 탭에서 고른 경기를 따라가요.</p><label>총 비용<input type="number" inputmode="numeric" id="cost" data-f="cost" value="${S.f.cost ?? ''}"></label><div class="row sp"><b>${c && gy ? `1인 ${won(each)}` : ''}</b><button data-a="msg" data-v="split">나눠서 안내 문구</button></div></div>`}
+  <h2>장부</h2>${led.length ? h`<div class="chk">${led.map(x => h`<div><span><b>${x.t === 'in' ? '+' : '-'}${won(x.amt)}</b><small>${md(x.d)} ${x.c}${x.m ? ' · ' + x.m : ''}</small></span><button data-a="ldel" data-v="${x.id}">${S.arm === x.id ? '한 번 더' : '삭제'}</button></div>`)}</div>` : h`<div class="emp0">아직 적은 내역이 없어요. 현재 잔액은 수입의 이월금으로 먼저 넣어 주세요.</div>`}</div></div>`;
+}
+
+/* ---------- 로그인 전, 이름 적기, 승인 전 ---------- */
+function vDoor() {
+  const up = games().filter(x => x.d >= today() && !x.ex), g = up.find(x => x.id === S.gid) || up[0], w = g && ME.wait[g.id], more = up.filter(x => x !== g);
+  const others = more.length > 0 && h`<div class="stk"><h2>다음 일정</h2><div class="chk">${more.slice(0, 6).map(x => h`<div><span><b>${md(x.d)}(${dow(x.d)}) ${x.t} ${x.opp}</b><small>${[x.league, x.place].filter(Boolean).join(' · ')}${ME.wait[x.id] ? ' · 내 답 ' + VT[ME.wait[x.id].v] : ''}</small></span>${ME.role === 'wait' && h`<button data-a="pick" data-v="${x.id}">답하기</button>`}</div>`)}</div></div>`;
+  const top = g ? ticket(g) : h`<div class="emp0">예정된 경기가 없어요.</div>`;
+  if (ME.role === 'out') return h`<div class="door stk">${top}<button class="kakao" data-a="login" ${db ? '' : 'disabled'}>카카오 로그인</button><p class="sub">로그인하면 참석 투표를 하고 라인업과 기록을 볼 수 있어요.</p>${others}</div>`;
+  const form = (t, b) => h`<div class="cardx"><h3>${t}</h3><label>이름 (성까지)<input id="jname" data-f="jname" maxlength="20" autocomplete="name" value="${S.f.jname ?? ME.name}" placeholder="예: 홍길동"></label><button class="pri" data-a="join">${b}</button></div>`;
+  if (ME.role === 'new') return h`<div class="door stk">${form('팀에서 쓰는 이름을 알려 주세요', '확인 요청')}<p class="sub">처음 한 번만 적어요. 운영진이 확인하면 다음부터는 바로 투표 화면이 열려요.</p>${top}</div>`;
+  return h`<div class="door stk">${top}${g && h`<h2>참석 투표</h2><div class="vote">${Object.entries(VT).map(([k, t]) => h`<button data-a="wvote" data-v="${k}" data-p="${g.id}" aria-pressed="${w?.v === k}">${t}</button>`)}</div>`}
+  <div class="cardx"><h3>${ME.name} 님, 운영진 확인을 기다리고 있어요</h3><p class="sub">${w ? '지금 고른 답은 저장됐고, 확인되면 참석 명단에 들어가요.' : '먼저 답해 두면 확인된 뒤 참석 명단에 들어가요.'}</p>${S.form === 'name' ? h`<label>이름 (성까지)<input id="jname" data-f="jname" maxlength="20" value="${S.f.jname ?? ME.name}"></label><button class="pri" data-a="join">이름 바꾸기</button>` : h`<button data-a="form" data-v="name">이름을 잘못 적었어요</button>`}</div>${others}</div>`;
+}
+
+/* ---------- 운영진: 로그인 확인 ---------- */
+const linked = p => list('members').find(m => m.ok && m.p === p);
+const guess = m => players().find(p => norm(p.name) === norm(m.name) && !linked(p.id))?.id || '';
+function vLogins() {
+  const a = list('members').filter(m => !m.ok).sort((x, y) => x.at - y.at), on = list('members').filter(m => m.ok).sort((x, y) => pn(x.p).localeCompare(pn(y.p), 'ko')), off = players().filter(p => !linked(p.id));
+  const pick = (m, v) => h`<select data-f="mp_${m.id}" id="mp_${m.id}" aria-label="선수 연결"><option value="">선수 고르기</option>${players().map(p => { const o = linked(p.id); return h`<option value="${p.id}" ${p.id === v ? 'selected' : ''} ${o && o.id !== m.id ? 'disabled' : ''}>${p.name}${o && o.id !== m.id ? ' (연결됨)' : ''}</option>`; })}</select>`;
+  const ans = m => Object.entries(m.wait || {}).filter(([g]) => D.games[g]).map(([g, x]) => `${md(D.games[g].d)} ${VT[x.v] || ''}`).join(', ');
+  return h`${a.length > 0 && h`<section class="stk" style="margin-bottom:18px"><h2>로그인 확인 ${a.length}명</h2>${a.map(m => { const v = S.f['mp_' + m.id] ?? guess(m); return h`<div class="cardx"><p><b>${m.name}</b> <span class="sub">카카오 닉네임 ${m.nick || '없음'}${ans(m) ? ' · 받아 둔 답 ' + ans(m) : ''}</span></p>${pick(m, v)}${!v && h`<p class="warn">선수단에 같은 이름이 없거나 이미 연결됐어요. 본인이 맞는지 확인하고 골라 주세요.</p>`}<div class="row sp"><button data-a="mno" data-v="${m.id}">${S.arm === m.id ? '한 번 더 누르면 지워져요' : '우리 팀이 아니에요'}</button><button class="pri" data-a="mok" data-v="${m.id}" ${v ? '' : 'disabled'}>확인하고 연결</button></div></div>`; })}</section>`}
+  <details id="lg" style="margin-bottom:18px" ${S.lg ? 'open' : ''}><summary class="sub">로그인 연결 ${on.length}명 · 아직 ${off.length}명</summary><div class="stk" style="padding-top:10px">${on.length > 0 && h`<div class="chk uo">${on.map(m => h`<div><span><b>${m.p ? pn(m.p) : '선수 연결 전'}</b><small>카카오 닉네임 ${m.nick || '없음'} · ${ROLE[m.role] || '팀원'}</small></span>${isHead() && h`<button data-a="med" data-v="${S.ed === m.id ? '' : m.id}">${S.ed === m.id ? '닫기' : '고치기'}</button>`}${isHead() && S.ed === m.id && h`<div class="cardx" style="flex:1 0 100%"><label>선수${pick(m, S.f['mp_' + m.id] ?? m.p)}</label>${m.id === ME.uid ? h`<p class="sub">내 권한은 여기서 바꿀 수 없어요.</p>` : h`<div><p class="sub">권한</p><div class="poss">${Object.entries(ROLE).map(([k, t]) => h`<button data-a="mrole" data-v="${k}" data-p="${m.id}" aria-pressed="${m.role === k}">${t}</button>`)}</div><p class="sub">총무는 라인업과 권한만 빼고 모두 고칠 수 있어요.</p></div>`}<div class="row sp">${m.id === ME.uid ? h`<span></span>` : h`<button data-a="mno" data-v="${m.id}">${S.arm === m.id ? '한 번 더 누르면 끊겨요' : '연결 끊기'}</button>`}<button class="pri" data-a="mlink" data-v="${m.id}">선수 저장</button></div></div>`}</div>`)}</div>`}${off.length > 0 && h`<p><b>아직 로그인 안 한 사람</b> ${off.map(p => p.name).join(', ')}</p>`}</div></details>`;
+}
+
+/* ---------- 문구 ---------- */
+function message(k) {
+  if (k === 'uform') return ['유니폼 신청 양식', Uniform.template([...usedNo().keys()].sort((a, b) => a - b))];
+  if (k === 'uven') return ['업체 전달 문구', Uniform.vendor(ready())];
+  if (k === 'uxls') return ['엑셀용 표 (복사해서 셀에 붙여 넣기)', Uniform.sheet(ready())];
+  if (k === 'rxls') { const { T, title } = recNow(), on = S.seg.rec, C = on === 'pit' ? PC : BC, a = on === 'pit' ? T.pit : T.bat.slice().sort((x, y) => y.PA - x.PA); return [`${title} ${on === 'pit' ? '투수' : '타자'} 기록 (복사해서 셀에 붙여 넣기)`, [['선수', '번호', ...C.map(c => c[1])], ...a.map(r => [r.name, r.no, ...C.map(c => c[2](r))])].map(x => x.join('\t')).join('\n')]; }
+  const g = cur(), T = g && `${md(g.d)}(${dow(g.d)}) ${g.t} vs ${g.opp}`, pl = g?.place ? `\n장소: ${g.place}` : '';
+  if (k === 'ask') { const c = tally(g); return ['투표 요청', `[러버덕스] ${T} 참석 투표 부탁드립니다.${pl}\n현재 참석 ${c.yes.length}명입니다.${c.none.length ? `\n\n아직 답이 없는 분: ${c.none.map(p => p.name).join(', ')}` : ''}${c.maybe.length ? `\n미정인 분: ${c.maybe.map(p => p.name).join(', ')}` : ''}\n\n라인업을 짜야 해서 참석이 어려운 분도 꼭 눌러 주세요.\n투표하기: ${location.origin}`]; }
+  if (k === 'who') { const c = tally(g), nm = p => { const m = vote(g.id, p.id)?.m; return p.name + (m ? `(${m})` : ''); }; return ['취합 결과', `[러버덕스] ${T} 참석 현황${pl}\n\n${[['yes', '참석'], ['no', '불참'], ['maybe', '미정'], ['none', '미응답']].filter(([x]) => c[x].length).map(([x, t]) => `■ ${t} ${c[x].length}명\n${c[x].map(nm).join(', ')}`).join('\n\n')}`]; }
+  if (k === 'line') { const d = draft(g), b = going(g.id).filter(p => !Object.values(d.pos).includes(p.id)); return ['라인업 공지', `[러버덕스] ${T}${pl}\n\n■ 선발 라인업\n${d.order.map((p, i) => `${i + 1}. ${pn(p)} (${KP[posOf(d, p)]})`).join('\n')}${d.mode === 'dh' ? `\n투수 ${pn(d.pos.P)}` : ''}${b.length ? `\n\n■ 대기\n${b.map(p => p.name).join(', ')}` : ''}${d.memo ? `\n\n■ 작전\n${d.memo}` : ''}`]; }
+  if (k === 'due') { const ym = S.f.ym || today().slice(0, 7), du = D.dues[ym]; return ['미납 안내', `[러버덕스] ${+ym.slice(5)}월 회비 ${won(du.amount)} 안내드립니다.\n아직 확인되지 않은 분: ${players().filter(p => !du.paid?.[p.id]).map(p => p.name).join(', ')}\n\n이미 보내셨다면 말씀해 주세요. 확인하겠습니다.`]; }
+  const y = going(g.id), c = +S.f.cost || 0; return ['경기비 안내', `[러버덕스] ${T} 경기비 안내드립니다.\n총 ${won(c)}, 참석 ${y.length}명, 1인 ${won(y.length ? Math.ceil(c / y.length / 100) * 100 : 0)}\n참석: ${y.map(p => p.name).join(', ')}`];
+}
+
+/* ---------- 그리기: 입력 중이거나 누르는 중이면 미룬다 ---------- */
+let dirty = false, down = false;
+const typing = () => { const a = document.activeElement; return a && app.contains(a) && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName); };
+function paint(now) {
+  if (!loaded) return;
+  if (S.busy || !now && (typing() || down)) { dirty = true; return; }
+  dirty = false;
+  const inn = !!ROLE[ME.role];
+  if (!isStaff()) S.view = 'team';
+  if (!tabsOf(S.view).some(t => t[0] === S.tab)) S.tab = 'game';
+  $('#sw').hidden = !isStaff(); $('#v-staff').textContent = isHead() || !isStaff() ? '운영진' : '총무'; document.querySelector('.bar').classList.toggle('none', !inn);
+  $('#who').innerHTML = val(ME.uid ? h`<span>${pn(ME.p) !== '(삭제된 선수)' ? pn(ME.p) : ME.name || ME.nick || '카카오 로그인'}${inn && ME.role !== 'team' ? ' · ' + ROLE[ME.role] : ''}</span><button data-a="logout">로그아웃</button>` : ''); $('#v-team').setAttribute('aria-pressed', S.view === 'team'); $('#v-staff').setAttribute('aria-pressed', S.view === 'staff');
+  const tabs = !inn ? [] : tabsOf(S.view).map(([k, t]) => h`<button data-a="tab" data-v="${k}" ${S.tab === k ? new Raw('aria-current="page"') : ''}>${t}</button>`);
+  const nav = $('#tabs'), nh = val(tabs); if (nav._h !== nh) { nav.innerHTML = nav._h = nh; }
+  const a = document.activeElement, key = a && app.contains(a) ? a.id ? '#' + CSS.escape(a.id) : a.dataset.a ? `[data-a="${a.dataset.a}"][data-v="${CSS.escape(a.dataset.v || '')}"]${a.dataset.p ? `[data-p="${CSS.escape(a.dataset.p)}"]` : ''}` : '' : '', ss = a?.selectionStart;
+  const sx = [...app.querySelectorAll('.scroll,.strip')].map(e => e.scrollLeft);
+  const v = { game: S.view === 'team' ? vTeamGame : vGame, collect: vCollect, line: vLine, rec: vRec, opp: vOpp, man: vMan, money: vMoney }[S.tab];
+  app.innerHTML = val(inn ? v() : vDoor());
+  app.querySelectorAll('.scroll,.strip').forEach((e, i) => e.scrollLeft = sx[i] || 0);
+  if (key) { const e = app.querySelector(key); if (e) { e.focus({ preventScroll: true }); try { if (ss != null) e.setSelectionRange(ss, ss); } catch {} } }
+  if (inn) try { localStorage.setItem('rd', JSON.stringify({ view: S.view })); } catch {}
+}
+const go = () => { S.sel = null; S.f = {}; S.form = ''; S.ed = ''; S.arm = ''; if (ME.role === 'team' && LATER.some(c => !subs[c] && !later(c))) connect(); };
+const setHash = () => { const x = '#' + S.view + '-' + S.tab; if (location.hash !== x) location.hash = x; };
+const fromHash = () => { const m = location.hash.match(/^#(team|staff)-(\w+)$/); if (m && tabsOf(m[1]).some(t => t[0] === m[2]) && (m[1] !== S.view || m[2] !== S.tab)) { S.view = m[1]; S.tab = m[2]; go(); paint(true); } };
+
+/* ---------- 라인업 조작 ---------- */
+const setDraft = d => { const g = cur(); return save('drafts/' + g.id, tidy(d)); };
+function place(pid, k) {
+  const d = draft(cur()), from = posOf(d, pid), old = d.pos[k]; S.sel = null;
+  if (k === 'bench') { if (from) delete d.pos[from]; return setDraft(d); }
+  if (old === pid) return paint(true);
+  if (from) { if (old) d.pos[from] = old; else delete d.pos[from]; } else if (old) d.order = d.order.map(x => x === old ? pid : x);
+  d.pos[k] = pid; if (k === 'P') d.sp = pid; setDraft(d);
+}
+
+/* ---------- 누르기 ---------- */
+const arm = v => { if (S.arm === v) { S.arm = ''; return true; } S.arm = v; paint(true); setTimeout(() => { if (S.arm === v) { S.arm = ''; paint(); } }, 4000); return false; };
+const A = {
+  login() { Cloud.login(); }, logout() { onUser(null, ''); Cloud.logout(); },
+  join() {
+    const n = (S.f.jname ?? ME.name).trim(); if (!n) return toast('이름을 적어 주세요.'); S.form = ''; S.f = {};
+    db.set('members/' + ME.uid, { nick: ME.nick, name: n, ok: false, role: 'team', p: '', wait: ME.wait, at: Date.now() }).then(() => toast('운영진에게 확인을 요청했어요.'), () => toast('저장하지 못했어요. 다시 눌러 주세요.'));
+  },
+  wvote(v, g) { db.set('members/' + ME.uid, { nick: ME.nick, name: ME.name, ok: false, role: 'team', p: '', wait: { ...Object.fromEntries(Object.entries(ME.wait).filter(([k]) => D.games[k]?.d >= today())), [g]: { v, at: Date.now() } }, at: Date.now() }).catch(() => toast('저장하지 못했어요. 다시 눌러 주세요.')); },
+  // 확인하면서 기다리는 동안 받아 둔 답을 참석 명단으로 옮긴다
+  async mok(v) {
+    const m = D.members[v], p = S.f['mp_' + v] ?? guess(m); if (!p || linked(p)) return toast('연결할 선수를 골라 주세요.');
+    const w = Object.entries(m.wait || {}).filter(([g, x]) => D.games[g] && VT[x.v]); delete S.f['mp_' + v];
+    if (!await save('members/' + v, { ...m, ok: true, p, role: 'team', wait: {} })) return;
+    const r = await Promise.all(w.map(([g, x]) => save('votes/' + g + '__' + p, { g, p, v: x.v, m: '', at: x.at || Date.now(), by: v }))); toast(r.every(Boolean) ? `${pn(p)} 님을 연결했어요.${w.length ? ' 받아 둔 답도 넣었어요.' : ''}` : '연결은 했지만 받아 둔 답을 넣지 못했어요.');
+  },
+  mno(v) { if (arm(v)) { S.ed = ''; save('members/' + v, null); } }, med(v) { S.f = { upaste: S.f.upaste }; S.ed = v; paint(true); },
+  mrole(k, v) { save('members/' + v, { ...D.members[v], role: k }).then(x => x && toast(`권한을 ${ROLE[k]}(으)로 바꿨어요.`)); },
+  mlink(v) { const p = S.f['mp_' + v] ?? D.members[v].p, o = p && linked(p); if (o && o.id !== v) return toast('이미 다른 사람과 연결된 선수예요.'); S.f = { upaste: S.f.upaste }; S.ed = ''; save('members/' + v, { ...D.members[v], p }).then(x => x && toast('저장했어요.')); },
+  async dbload(f) { try { const all = JSON.parse(await f.text()); if (!Object.keys(all).some(k => k.startsWith('players/'))) throw 0; toast('자료를 넣고 있어요.'); toast(`${await db.load(all)}개를 넣었어요.`); } catch (e) { toast(e?.code === 'permission-denied' ? '감독 권한으로 로그인해야 넣을 수 있어요.' : '자료 파일을 읽지 못했어요.'); } },
+  view(v) { S.view = v; S.tab = 'game'; S.vp = null; go(); setHash(); paint(true); }, seg(v, p) { S.seg[p] = v; if (p === 'rec') S.tm = ''; paint(true); }, cset(v, p) { S[p] = v; paint(true); }, low() { S.low = !S.low; paint(true); },
+  vcyc(_, p) { const id = cur().id + '__' + p, o = D.votes[id], v = { yes: 'no', no: 'maybe', maybe: o?.m ? 'yes' : '' }[o?.v] ?? 'yes'; save('votes/' + id, v ? { g: cur().id, p, v, m: o?.m || '', at: Date.now(), by: ME.uid } : null); },
+  tab(v) { S.tab = v; S.vp = null; if (v === 'rec' && S.seg.rec === 'in') S.seg.rec = 'rank'; S.tm = ''; go(); setHash(); paint(true); scrollTo(0, 0); },
+  paste() { A.tab('rec'); S.seg.rec = 'in'; paint(true); },
+  ry(v) { S.ry = v; paint(true); }, rl(v) { S.rl = v; paint(true); }, rset(v) { [S.ry, S.rl] = v.split('|'); paint(true); }, oy(v) { S.oy = v; S.bp = ''; paint(true); }, ol(v) { S.ol = v; S.div = ''; S.bp = ''; paint(true); },
+  pick(v) { S.gid = v; go(); paint(true); }, opp(v) { S.opp = v; S.bp = S.div = S.ol = S.oy = ''; go(); paint(true); }, bp(v) { S.bp = v; paint(true); }, div(v) { S.div = v; S.bp = ''; paint(true); }, sort(v, p) { const [c, d] = S.so[p]; S.so[p] = [v, c === v ? -d : v === 'rk' || v === 'name' ? 1 : -1]; paint(true); },
+  tm(v) { S.tm = v; S.seg.tm = 'team'; paint(true); scrollTo(0, 0); }, tmo(v) { A.tab('opp'); A.opp(v); },
+  form(v) { S.f = {}; S.form = v; paint(true); },
+  vote(v, p) { if (!p) return; const g = cur(), id = g.id + '__' + p, o = D.votes[id]; save('votes/' + id, o?.v === v && S.view === 'staff' ? null : { g: g.id, p, v, m: o?.m || '', at: Date.now(), by: ME.uid }); },
+  vmemo(_, p) { const id = cur().id + '__' + p, o = D.votes[id]; if (!o) return; const m = (S.f.vm ?? o.m ?? '').trim(); delete S.f.vm; save('votes/' + id, { ...o, m, at: Date.now(), by: ME.uid }).then(k => k && toast('한마디를 저장했어요.')); },
+  gw(v) { const { ...g } = D.games[v]; save('games/' + v, { ...g, gw: !g.gw }); },
+  gsave(v) {
+    const o = v ? D.games[v] : { t: '14:00' }, n = { ...o }; for (const k of ['d', 't', 'opp', 'league', 'place', 'us', 'them']) if (S.f['g_' + k] != null) n[k] = S.f['g_' + k].trim();
+    if (!n.d || !n.opp) return toast('날짜와 상대 팀은 꼭 필요해요.');
+    for (const k of ['us', 'them']) n[k] = n[k] === '' || n[k] == null ? '' : +n[k];
+    const id = v || n.d.replace(/-/g, '') + '-' + uid(); S.form = ''; S.f = {}; S.gid = id; save('games/' + id, n).then(k => k && toast(v ? '저장했어요.' : '경기를 추가했어요. 이제 투표를 받을 수 있어요.'));
+  },
+  gdel(v) { if (!arm(v)) return; S.form = ''; S.gid = null; Object.keys(D.votes).filter(k => D.votes[k].g === v).forEach(k => save('votes/' + k, null)); ['drafts', 'lineups'].forEach(c => D[c][v] && save(c + '/' + v, null)); save('games/' + v, null); },
+  auto() { const g = cur(), n = auto(g.id, draft(g)); if (!n) return toast('뛸 수 있는 참석자가 9명보다 적어요.'); S.sel = null; setDraft(n); toast('초안을 짰어요. 자리를 바꿔 보세요.'); },
+  clear() { const d = draft(cur()); S.sel = null; setDraft({ ...d, pos: {}, order: [], sp: '' }); },
+  chip(v) { S.sel = S.sel === v ? null : v; paint(true); },
+  slot(k) { const p = draft(cur()).pos[k]; if (S.sel) return S.sel === p ? A.chip(p) : place(S.sel, k); if (p) { S.sel = p; paint(true); } else toast('먼저 넣을 선수를 눌러 주세요.'); },
+  up(v) { A.mv(v, -1); }, dn(v) { A.mv(v, 1); }, mv(v, s) { const d = draft(cur()), i = d.order.indexOf(v); [d.order[i], d.order[i + s]] = [d.order[i + s], d.order[i]]; setDraft(d); },
+  lmemo() { const d = draft(cur()); d.memo = S.f.lmemo; delete S.f.lmemo; setDraft(d).then(k => k && toast('메모를 저장했어요.')); },
+  pub() { const g = cur(), d = draft(g); if (S.f.lmemo != null) { d.memo = S.f.lmemo; delete S.f.lmemo; setDraft(d); } save('lineups/' + g.id, d).then(k => k && toast('팀원 화면에 공개했어요.')); },
+  msg(v) { if (v === 'line' && S.f.lmemo != null) A.lmemo(); const [t, x] = message(v); $('#dt').textContent = t; $('#dx').value = x; $('#dlg').showModal(); },
+  mark() { $('#dt').textContent = '담기 버튼 코드'; $('#dx').value = MARK; $('#dlg').showModal(); },
+  copy() { const x = $('#dx'); navigator.clipboard.writeText(x.value).then(() => { $('#dlg').close(); toast('복사했어요.'); }).catch(() => { x.focus(); x.select(); toast('선택해 뒀어요. 길게 눌러 복사해 주세요.'); }); },
+  parse() {
+    const t = S.f.paste || ''; if (!t.trim()) return toast('박스스코어를 먼저 붙여 넣어 주세요.');
+    // 시즌: 고른 해 > 분류에 적힌 해('26년 일요4부') > 올해. 1, 2월은 다음 해 날짜이고(연도가 적힌 전반기 분류는 그 해), 아직 오지 않은 날짜면 한 해 앞으로 본다
+    const py = S.f.py || ''; S.sched = parseSchedule(t, py && py !== thisY() ? py + '-07-01' : today());
+    S.parsed = parseBoxscores(t).map(g => { const m = g.division.match(/^(\d{2})년/), y = +(py || (m ? '20' + m[1] : thisY())) + (g.mmdd < '03' && !(m && !/후\)/.test(g.division))); g.d = `${y}-${g.mmdd}`; if (g.d > today()) g.d = `${y - 1}-${g.mmdd}`; const hit = py ? [] : [...new Set(sched().filter(x => x.d.slice(5) === g.mmdd && pair(x, g.teams[0].name, g.teams[1].name)).map(x => x.d))]; if (hit.length === 1) g.d = hit[0]; g.id = boxId(g); return g; }); paint(true);
+  },
+  pclear() { S.f.paste = ''; S.parsed = S.sched = null; paint(true); },
+  async psave() {
+    const gs = S.parsed, sc = S.sched || []; let ok = 0;
+    S.parsed = S.sched = null; S.f.paste = '';
+    for (const g of gs) {
+      ok += await save('box/' + g.id, boxDoc(g)) ? 1 : 0;
+      const us = g.teams.find(t => same(t.name, US)), op = g.teams.find(t => t !== us); if (!us) continue;
+      const x = games().find(y => y.d === g.d && same(y.opp, op.name));
+      if (x) { const { id, ...o } = x; await save('games/' + id, { ...o, us: us.r, them: op.r }); }
+      else if (!inBase(US, g.d) && yr(g.d, g.division) === thisY()) await save('games/' + g.id, { d: g.d, t: g.time, opp: op.name, league: g.league, place: g.place, us: us.r, them: op.r, gw: true });
+    }
+    if (sc.length) await keepSched(sc, today());
+    toast(ok < gs.length ? `${gs.length}경기 중 ${ok}경기만 저장했어요.` : [ok && `박스스코어 ${ok}경기`, sc.length && `일정 ${sc.length}개`].filter(Boolean).join(', ') + ' 저장했어요.');
+  },
+  async sapply() { const nw = fresh(), au = D.base.auto; if (!nw.length) return; const all = readRows(au.rows), n = plan(nw, all).length; await keepSched(nw, au.ok, all); if (await save('base/auto', { ...au, rows: '' })) toast(n ? `우리 경기 ${n}건을 반영했어요.` : '일정을 반영했어요.'); },
+  more() { S.more = !S.more; paint(true); }, fclear() { S.file = null; paint(true); },
+  async fload(f) {
+    try {
+      const j = JSON.parse(await f.text()); if (j.v !== 1 || !Array.isArray(j.sched) || !Array.isArray(j.box)) throw 0;
+      const all = j.box.map(fromFile), box = all.filter(Boolean), old = k => JSON.stringify(D.box[k] && boxKeys(D.box[k]));
+      S.file = { made: j.made, peers: j.peers || [], sched: readRows(j.sched.map(r => r.map(x => String(x ?? '').replace(/[\t\n]/g, ' ')).join('\t')).join('\n')), box, bad: all.length - box.length, fresh: box.filter(x => old(x.id) !== JSON.stringify(boxKeys(x.doc))) }; paint(true);
+    } catch { toast('수집 파일이 아니에요. 앱에_넣을_기록.json을 골라 주세요.'); }
+  },
+  async fsave() {
+    const m = S.file; if (!m || S.busy) return; S.busy = true; const say = t => { toast(t); clearTimeout(tt); };
+    const jobs = m.fresh.map(x => ['box/' + x.id, x.doc]); let i = 0, bad = 0; say('넣는 중이에요. 화면을 닫지 마세요.');
+    if (m.peers.length) await save('base/peers', { json: JSON.stringify(m.peers), at: m.made });
+    await keepSched(m.sched, m.made);
+    const run = async () => { while (i < jobs.length) { const [p, d] = jobs[i++]; if (!await save(p, d)) bad++; if (i % 10 === 0) say(`박스스코어 ${i}/${jobs.length}`); } }; await Promise.all([1, 2, 3, 4, 5, 6].map(run));
+    S.busy = false; if (!bad) S.file = null; paint(true); toast(bad ? `${bad}경기를 넣지 못했어요. 다시 눌러 주세요.` : `경기 결과 ${m.sched.length}개, 박스스코어 ${jobs.length}경기를 넣었어요.`);
+  },
+  bdel(v) { if (arm(v)) save('box/' + v, null); },
+  smemo(v) { const s = list('scout').find(s => same(s.team, v)), t = S.f.smemo ?? s?.text ?? ''; delete S.f.smemo; save('scout/' + (s?.id || 's' + hash(v)), { team: v, text: t, at: Date.now() }).then(k => k && toast('메모를 저장했어요.')); },
+  padd() { const id = 'p' + uid(); S.f = {}; S.ed = id; save('players/' + id, { name: '새 선수', no: '', pos: [] }); },
+  ped(v) { S.f = {}; S.ed = v; paint(true); },
+  ppos(k, p) { const o = D.players[p], a = o.pos || []; save('players/' + p, { ...o, pos: a.includes(k) ? a.filter(x => x !== k) : [...a, k] }); },
+  pst(k, p) { save('staff/' + p, { ...(D.staff[p] || {}), st: k }); },
+  psv(v) { const o = D.players[v], n = (S.f.p_name ?? o.name).trim(), no = (S.f.p_no ?? o.no).trim(), t = S.f.p_note; if (!n) return toast('이름을 적어 주세요.'); S.f = {}; S.ed = ''; if (t != null) save('staff/' + v, { ...(D.staff[v] || {}), note: t.trim() }); save('players/' + v, { ...o, name: n, no }).then(k => k && toast('저장했어요.')); },
+  poff(v) { if (arm(v)) { S.ed = ''; save('players/' + v, { ...D.players[v], off: true }); } },
+  cparse() {
+    const t = S.f.upaste || ''; if (!t.trim()) return toast('받은 답을 먼저 붙여 넣어 주세요.');
+    if (Votes.isUniform(t)) { S.vp = null; S.seg.col = '2'; return A.uparse(); }
+    S.seg.col = '1';
+    const r = Votes.parse(t, players()); if (!r.items.length) return toast(r.unknown.length ? `선수단에 없는 이름만 있어요: ${r.unknown.join(', ')}` : '이름과 참석 여부를 찾지 못했어요.');
+    S.vp = r; paint(true); $('#vprev')?.scrollIntoView({ block: 'nearest' });
+  },
+  vcancel() { S.vp = null; paint(true); },
+  vsave() {
+    const g = cur(), a = S.vp?.items; if (!g || !a) return; S.vp = null; S.f = {};
+    Promise.all(a.map(x => { const id = g.id + '__' + x.p, o = D.votes[id]; return save('votes/' + id, { g: g.id, p: x.p, v: x.v, m: x.m || (o?.v === x.v ? o.m : '') || '', at: Date.now(), by: ME.uid }); })).then(r => r.every(Boolean) && toast(`${a.length}명의 답을 저장했어요.`));
+  },
+  ued(v) { S.f = { upaste: S.f.upaste }; S.ed = v; paint(true); },
+  unew() { const id = 'u' + uid(); S.f = { upaste: S.f.upaste }; S.ed = id; save('uniform/' + id, { name: '', no: '', at: Date.now() }); },
+  uparse() {
+    const t = S.f.upaste || ''; if (!t.trim()) return toast('받은 답장을 먼저 붙여 넣어 주세요.');
+    const a = Uniform.parseOrders(t); if (!a.length) return toast('신청 내용을 찾지 못했어요. 이름 칸이 채워져 있는지 봐 주세요.');
+    let bad = 0; S.f = {}; S.ed = '';
+    const jobs = a.map((n, i) => { const x = n.name && orders(false).find(o => norm(o.name) === norm(n.name)), { id: was, ...old } = x || {}, id = was || 'u' + uid(), o = { name: '', no: '', at: Date.now() + i, ...old, ...Object.fromEntries(Object.entries(n).filter(([, v]) => v)) }; if (n.no1 || n.no2) { o.no1 = n.no1 || ''; o.no2 = n.no2 || ''; o.no = pickNo(o, id); } const s = save('uniform/' + id, o); if (issues({ id, ...o }).length) bad++; return s; });
+    Promise.all(jobs).then(r => r.every(Boolean) && toast(`${a.length}명 정리했어요.${bad ? ` ${bad}명은 확인이 필요해요.` : ''}`));
+  },
+  usv(v) { const o = { ...D.uniform[v] }; for (const f of Uniform.FIELDS) if (S.f['u_' + f.k] != null) o[f.k] = S.f['u_' + f.k].trim(); for (const k of ['kg', 'cm', 'no']) o[k] = (String(o[k] || '').match(/[\d.]+/) || [''])[0]; if (!o.name) return toast('이름을 적어 주세요.'); S.f = { upaste: S.f.upaste }; S.ed = ''; save('uniform/' + v, o).then(k => k && toast('저장했어요.')); },
+  udel(v) { if (arm(v)) { S.ed = ''; save('uniform/' + v, null); } },
+  usent() { const a = ready(); Promise.all(a.map(({ id, ...o }) => save('uniform/' + id, { ...o, sent: today() }))).then(r => r.every(Boolean) && toast(`${a.length}명을 전달 완료로 옮겼어요.`)); },
+  uback(v) { const { sent, ...o } = D.uniform[v]; save('uniform/' + v, o); },
+  uadd(v) { const o = D.uniform[v]; save('players/p' + uid(), { name: o.name, no: o.no, pos: [] }).then(k => k && toast(`${o.name} 선수를 선수단에 추가했어요.`)); },
+  due(ym) { const a = +S.f.due; if (!(a > 0)) return toast('금액을 적어 주세요.'); delete S.f.due; const o = D.dues[ym]; save('dues/' + ym, { amount: a, paid: o?.paid || {} }).then(k => k && toast('회비 금액을 저장했어요.')); },
+  paid(p, ym) { const o = D.dues[ym] || { amount: 0, paid: {} }, c = o.paid?.[p], paid = { ...o.paid }; if (!c) paid[p] = 'y'; else if (c === 'y') paid[p] = 'x'; else delete paid[p]; save('dues/' + ym, { ...o, paid }); },
+  ladd() { const a = +S.f.l_a; if (!(a > 0)) return toast('금액을 적어 주세요.'); const x = { d: S.f.l_d || today(), t: S.f.l_t || 'out', c: S.f.l_c || '리그비', amt: a, m: (S.f.l_m || '').trim() }; ['l_a', 'l_m'].forEach(k => delete S.f[k]); save('ledger/' + uid(), x).then(k => k && toast('장부에 적었어요.')); },
+  ldel(v) { if (arm(v)) save('ledger/' + v, null); }
+};
+const boxKeys = b => [b.d, b.t, b.league, b.div, b.place, !!b.forfeit, b.teams.map(t => [t.name, t.r, t.h, t.e, t.bat, t.pit])]; // 칸 순서와 상관없이 견주기
+// 일정표 저장: 같은 경기는 새 내용으로 바꾸고, 시간이나 날짜가 옮겨진 예정 경기는 옛 줄을 지운다
+async function keepSched(sc, at, all = sc) {
+  const todo = plan(sc, all);
+  if (!await save('base/sched', { at, rows: writeRows(mergeRows(sched(), sc, all)) })) return;
+  for (const p of todo) { const { div, ...g } = p.g, { id, ...o } = p.x || { id: p.g.d.replace(/-/g, '') + '-' + uid(), gw: p.g.us !== '' }; await save('games/' + id, { ...o, ...g, place: p.g.place || o.place || '', league: o.league || p.g.league }); }
+}
+
+let dragged = false;
+document.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (!b || b.disabled) return; if (dragged) { dragged = false; return; } A[b.dataset.a]?.(b.dataset.v, b.dataset.p); });
+document.addEventListener('input', e => { const f = e.target.dataset.f; if (f) S.f[f] = e.target.value; });
+document.addEventListener('change', e => {
+  const t = e.target; if (t.dataset.go) { const v = t.value; t.blur(); return A[t.dataset.go](v); }
+  if (t.id === 'dbfile' && t.files[0]) A.dbload(t.files[0]); if (t.id === 'gofile' && t.files[0]) A.fload(t.files[0]);
+  if (t.dataset.f === 'ym') { delete S.f.due; if (t.value) paint(true); } if (t.dataset.f === 'cost') paint(); if (t.dataset.f === 'py' && S.parsed) A.parse();
+  if (t.dataset.pd != null && t.value) { const g = S.parsed[+t.dataset.pd]; g.d = t.value; g.id = boxId(g); paint(true); }
+  if (t.dataset.a2) { const d = draft(cur()), v = t.value; t.blur(); if (t.dataset.a2 === 'mode') setDraft({ ...d, mode: v }); else if (v && posOf(d, v) !== 'P' && d.pos.P) place(v, 'P'); else setDraft({ ...d, sp: v }); }
+});
+document.addEventListener('focusout', () => setTimeout(() => dirty && paint(), 0));
+// 끌어서 놓기 (마우스와 손가락 공통)
+let dg = null;
+document.addEventListener('pointerdown', e => { down = true; dragged = false; const b = e.target.closest('[data-drag]'); if (b && e.button === 0) dg = { p: b.dataset.drag, x: e.clientX, y: e.clientY }; });
+document.addEventListener('pointermove', e => {
+  if (!dg) return; if (!dg.g) { if (Math.hypot(e.clientX - dg.x, e.clientY - dg.y) < 8) return; dg.g = document.body.appendChild(Object.assign(document.createElement('div'), { className: 'ghost', textContent: pn(dg.p) })); }
+  dg.g.style.left = e.clientX + 'px'; dg.g.style.top = e.clientY + 'px'; const t = document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-drop]'); if (t !== dg.t) { dg.t?.classList.remove('over'); t?.classList.add('over'); dg.t = t; }
+});
+const end = e => { const x = dg; dg = null; if (x?.g) { x.g.remove(); x.t?.classList.remove('over'); dragged = true; setTimeout(() => dragged = false, 80); if (e.type === 'pointerup' && x.t) place(x.p, x.t.dataset.drop); } setTimeout(() => { down = false; if (dirty) paint(); }, 80); };
+document.addEventListener('pointerup', end); document.addEventListener('pointercancel', end);
+addEventListener('hashchange', fromHash);
+document.addEventListener('toggle', e => { if (e.target.id === 'lg') S.lg = e.target.open; }, true); // 다시 그려도 펼친 채로 둔다
+
+/* ---------- 시작 ---------- */
+const note = m => { $('#note').textContent = m || ''; $('#note').hidden = !m; };
+const subs = {}; let mine = null, wait = new Set(), slow = 0;
+// 역할이 바뀌면 볼 수 있는 자료만 남기고 다시 연결한다
+// 팀원은 투표만 하러 여는 일이 많아, 문서가 수백 개인 기록은 기록이나 상대를 처음 열 때 읽는다 (Firebase 무료 한도는 하루 5만 번 읽기)
+const LATER = ['box', 'base', 'scout'], later = c => ME.role === 'team' && LATER.includes(c) && !subs[c] && !['rec', 'opp'].includes(S.tab);
+function connect() {
+  const want = CAN[ME.role].filter(c => !later(c));
+  Object.keys(subs).forEach(c => { if (!want.includes(c)) { subs[c](); delete subs[c]; D[c] = {}; stale(); } });
+  const add = want.filter(c => !subs[c]); wait = new Set([...wait].filter(c => want.includes(c)).concat(add)); clearTimeout(slow);
+  if (wait.size) { loaded = false; slow = setTimeout(() => note('자료를 불러오는 데 오래 걸리고 있어요. 연결을 확인해 주세요.'), 10000); }
+  const got = c => { if (!subs[c]) return; wait.delete(c); if (!wait.size && !loaded) { clearTimeout(slow); loaded = true; if (/오래 걸리/.test($('#note').textContent)) note(''); } };
+  add.forEach(c => { subs[c] = () => {}; const off = db.watch(c, (docs, cached) => { D[c] = docs; stale(); if (!cached || Object.keys(docs).length) got(c); paint(); }, () => { got(c); note('일부 자료를 불러오지 못했어요. 새로 열어 주세요.'); paint(); }); if (subs[c]) subs[c] = off; });
+  if (!wait.size) loaded = true;
+  paint(true);
+}
+// 공지 링크로 열면 늘 경기부터 보이도록, 마지막에 보던 메뉴는 기억하지 않는다
+function onUser(uid, nick) {
+  mine?.(); mine = null; ME.uid = uid; ME.nick = nick;
+  const be = (role, m) => { const old = ME.role; Object.assign(ME, { role, p: m?.p || '', name: m?.name || '', wait: m?.wait || {} }); if (old !== role && ROLE[role]) { try { const o = JSON.parse(localStorage.getItem('rd') || '{}'); S.view = !isStaff() ? 'team' : old === 'out' && o.view || 'staff'; S.tab = 'game'; } catch {} fromHash(); } connect(); };
+  if (!uid) return be('out');
+  mine = db.watchDoc('members/' + uid, (m, cached) => { if (!m && cached) return; be(!m ? 'new' : !m.ok ? 'wait' : ROLE[m.role] ? m.role : 'team', m); }, () => { note('로그인 정보를 불러오지 못했어요. 새로 열어 주세요.'); be('out'); });
+}
+Cloud.open((u, n) => { const go = () => db ? onUser(u, n) : setTimeout(go, 0); go(); }, note).then(x => { db = x; if (!x) { loaded = true; paint(true); } });
+}

@@ -1,0 +1,39 @@
+# 러버덕스 운영실
+
+카카오로 로그인하는 팀 운영 앱. Vercel(화면과 로그인 서버) + Firebase(자료 저장).
+
+| 위치 | 내용 |
+| --- | --- |
+| `public/` | 화면. `config.js`에 Firebase 웹 앱 값 세 개를 넣는다 |
+| `api/` | 카카오 로그인(`login` → 카카오 → `callback` → `session`), 매주 일정 확인(`schedule`), 컴퓨터에서 모은 기록 받기(`import`) |
+| `vercel.json` | 서버를 서울에 두고, 매주 월요일 새벽 6시대에 `schedule`을 부른다 |
+| `firestore.rules` | 누가 무엇을 보고 고칠 수 있는지. 고치면 Firebase 콘솔 규칙 탭에 다시 붙여 넣는다 |
+
+## Vercel 환경 변수
+
+`KAKAO_REST_KEY`, `KAKAO_CLIENT_SECRET`, `FIREBASE_CLIENT_EMAIL`, `FIREBASE_PRIVATE_KEY`
+
+매주 일정 확인은 처음에 꺼져 있다. **게임원의 허락을 받은 뒤** 아래 둘을 넣고 다시 배포하면 켜진다.
+
+- `CRON_SECRET`: 아무 긴 글자(16자 이상). 예약 실행이 아닌 접속을 막는다
+- `GAMEONE_SCHEDULE_URLS`: `https://gameone.kr/league/schedule/content/all?lig_idx=733&club_idx=36022 https://gameone.kr/league/schedule/content/all?lig_idx=725&club_idx=36022`
+
+읽은 일정은 `base/auto`에 들어가고, 운영진이 경기 화면에서 '반영하기'를 눌러야 우리 경기가 바뀐다. robots.txt가 막거나 접속을 거절당하면 멈추고 화면에 알린다.
+
+## 컴퓨터에서 모은 기록 넣기
+
+`gameone_boxscore.py`가 만든 `앱에_넣을_기록.json`은 앱의 기록 > 붙여 넣기 > '수집 파일 넣기'에서 고른다. 파일을 고르지 않고 바로 보내려면 `IMPORT_KEY`(16자 이상)를 넣고 다시 배포한 뒤, 컴퓨터의 `앱연결.txt`에 앱 주소와 같은 글자를 한 줄씩 적는다. 비어 있으면 아무것도 받지 않는다.
+
+이 값들과 `앱연결.txt`, 자료 파일(`rubberducks-data.json`)은 GitHub에 올리지 않는다.
+
+## 카카오에 등록할 주소
+
+`https://(내 주소)/api/callback`
+
+## 코드를 고칠 때
+
+이 저장소는 공개다. 선수 이름, 기록, 키는 올리지 않는다. 비공개로 바꾸면 무료 Vercel은 계정 주인이 올린 커밋만 배포하므로, 고친 코드는 다른 가지에 올리고 주인이 GitHub에서 병합한다.
+
+기록의 연도는 시즌이다. 분류에 '26년'처럼 연도가 있으면 그 해, 없으면 1, 2월 경기는 앞 시즌으로 본다(`app.js`의 `yr`).
+
+`public/boxscore.js`를 고치면 `api/_boxscore.js`에도 똑같이 복사한다. `app.js`의 `CAN`, `TABS`는 `firestore.rules`와 맞아야 한다.

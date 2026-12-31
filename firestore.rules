@@ -1,0 +1,64 @@
+rules_version = '2';
+// 러버덕스 운영실 권한
+//   링크만 받은 사람: 경기 날짜, 시간, 구장
+//   팀원(team): 라인업, 기록, 상대 분석을 보고 내 참석만 고친다
+//   총무(money): 라인업, 감독 메모, 권한만 빼고 모두 고친다. 라인업이 공개된 경기는 지울 수 없다
+//   감독(head): 모두 고친다
+service cloud.firestore {
+  match /databases/{db}/documents {
+    function signed() { return request.auth != null; }
+    function member() { return get(/databases/$(db)/documents/members/$(request.auth.uid)).data; }
+    function joined() { return signed() && exists(/databases/$(db)/documents/members/$(request.auth.uid)) && member().ok == true; }
+    function head() { return joined() && member().role == 'head'; }
+    function staff() { return joined() && member().role in ['head', 'money']; }
+
+    // 승인 전 자료. 본인은 이름과 임시 답만 적을 수 있고, 권한은 스스로 바꿀 수 없다
+    function request_only(d) {
+      return d.keys().hasOnly(['nick', 'name', 'ok', 'role', 'p', 'wait', 'at'])
+        && d.ok == false && d.role == 'team' && d.p == ''
+        && d.name is string && d.name.size() > 0 && d.name.size() <= 20
+        && d.nick == request.auth.token.nick
+        && d.wait is map && d.wait.size() <= 10;
+    }
+    match /members/{uid} {
+      allow read: if staff() || (signed() && request.auth.uid == uid);
+      allow create: if signed() && request.auth.uid == uid && request_only(request.resource.data);
+      allow update: if head()
+        || (staff() && resource.data.ok == false && request.resource.data.role == 'team')
+        || (signed() && request.auth.uid == uid && resource.data.ok == false && request_only(request.resource.data));
+      allow delete: if head() || (staff() && resource.data.ok == false);
+    }
+
+    match /games/{id} {
+      allow read: if true;
+      allow create, update: if staff();
+      allow delete: if head() || (staff() && !exists(/databases/$(db)/documents/lineups/$(id)));
+    }
+
+    match /votes/{id} {
+      allow read: if joined();
+      allow create, update: if staff()
+        || (joined() && member().p != ''
+          && request.resource.data.p == member().p
+          && id == request.resource.data.g + '__' + member().p
+          && request.resource.data.keys().hasOnly(['g', 'p', 'v', 'm', 'at', 'by'])
+          && request.resource.data.by == request.auth.uid
+          && request.resource.data.v in ['yes', 'no', 'maybe']
+          && request.resource.data.m is string && request.resource.data.m.size() <= 60
+          && exists(/databases/$(db)/documents/games/$(request.resource.data.g)));
+      allow delete: if staff();
+    }
+
+    match /players/{id} { allow read: if joined(); allow write: if staff(); }
+    match /lineups/{id} { allow read: if joined(); allow write: if head(); }
+    match /box/{id}     { allow read: if joined(); allow write: if staff(); }
+    match /base/{id}    { allow read: if joined(); allow write: if staff(); }
+    match /scout/{id}   { allow read: if joined(); allow write: if head(); }
+
+    match /staff/{id}   { allow read, write: if staff(); }
+    match /dues/{id}    { allow read, write: if staff(); }
+    match /ledger/{id}  { allow read, write: if staff(); }
+    match /uniform/{id} { allow read, write: if staff(); }
+    match /drafts/{id}  { allow read, write: if head(); }
+  }
+}

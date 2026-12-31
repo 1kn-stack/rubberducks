@@ -1,0 +1,8 @@
+rubberducks-data.json
+*.pem
+*firebase-adminsdk*.json
+.env*
+.vercel
+앱연결.txt
+앱에_넣을_기록.json
+박스스코어/

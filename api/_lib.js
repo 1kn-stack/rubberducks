@@ -1,0 +1,59 @@
+// 카카오 로그인 공통 도구. 이름이 _로 시작해서 주소로는 열리지 않는다.
+const crypto = require('crypto');
+
+const env = k => (process.env[k] || '').trim().replace(/^"([\s\S]*)"$/, '$1');
+const ready = () => ['KAKAO_REST_KEY', 'KAKAO_CLIENT_SECRET', 'FIREBASE_CLIENT_EMAIL', 'FIREBASE_PRIVATE_KEY'].every(env);
+
+// 카카오에 등록한 Redirect URI와 글자까지 같아야 한다
+const site = req => {
+  const host = req.headers['x-forwarded-host'] || req.headers.host || '';
+  return (/^(localhost|127\.0\.0\.1)(:|$)/.test(host) ? 'http://' : 'https://') + host;
+};
+const redirectUri = req => site(req) + '/api/callback';
+
+const cookies = req => Object.fromEntries((req.headers.cookie || '').split(';').map(s => s.trim()).filter(Boolean).map(s => { const i = s.indexOf('='); return [s.slice(0, i), decodeURIComponent(s.slice(i + 1))]; }));
+const cookie = (req, name, value, sec) => `${name}=${encodeURIComponent(value)}; Path=/api; HttpOnly; SameSite=Lax; Max-Age=${sec}${site(req).startsWith('https') ? '; Secure' : ''}`;
+
+const go = (res, url, set) => { if (set) res.setHeader('Set-Cookie', set); res.setHeader('Cache-Control', 'no-store'); res.statusCode = 302; res.setHeader('Location', url); res.end(); };
+
+const signed = claims => {
+  const b = o => Buffer.from(JSON.stringify(o)).toString('base64url'), body = b({ alg: 'RS256', typ: 'JWT' }) + '.' + b(claims);
+  return body + '.' + crypto.sign('RSA-SHA256', Buffer.from(body), env('FIREBASE_PRIVATE_KEY').replace(/\\n/g, '\n')).toString('base64url');
+};
+// Firebase 맞춤 토큰: 서비스 계정으로 서명한 JWT. 이 토큰은 로그인에만 쓰고 10분 뒤 못 쓰게 된다
+function customToken(uid, claims) {
+  const now = Math.floor(Date.now() / 1000), who = env('FIREBASE_CLIENT_EMAIL');
+  return signed({ iss: who, sub: who, aud: 'https://identitytoolkit.googleapis.com/google.identity.identitytoolkit.v1.IdentityToolkit', iat: now, exp: now + 600, uid, claims });
+}
+
+// 서버가 Firestore에 들어가는 열쇠와 주소
+async function store() {
+  const now = Math.floor(Date.now() / 1000), who = env('FIREBASE_CLIENT_EMAIL'), project = who.split('@')[1].split('.')[0], aud = 'https://oauth2.googleapis.com/token';
+  const t = await fetch(aud, { method: 'POST', body: new URLSearchParams({ grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion: signed({ iss: who, scope: 'https://www.googleapis.com/auth/datastore', aud, iat: now, exp: now + 600 }) }) });
+  if (!t.ok) throw new Error('구글 인증 ' + t.status);
+  return { root: `projects/${project}/databases/(default)/documents`, head: { Authorization: 'Bearer ' + (await t.json()).access_token, 'Content-Type': 'application/json' } };
+}
+const HOST = 'https://firestore.googleapis.com/v1/';
+// 문서 하나의 칸 몇 개만 고친다 (매주 일정 확인용). 값은 모두 글자
+async function patchDoc(path, fields) {
+  const { root, head } = await store(), u = new URL(HOST + root + '/' + path); Object.keys(fields).forEach(k => u.searchParams.append('updateMask.fieldPaths', k));
+  const r = await fetch(u, { method: 'PATCH', headers: head, body: JSON.stringify({ fields: Object.fromEntries(Object.entries(fields).map(([k, v]) => [k, value(String(v))])) }) });
+  if (!r.ok) throw new Error('저장 ' + r.status);
+}
+
+// 자바스크립트 값 → Firestore REST 값
+const value = v => v == null ? { nullValue: null } : typeof v === 'boolean' ? { booleanValue: v } : typeof v === 'number' ? Number.isInteger(v) ? { integerValue: String(v) } : { doubleValue: v } : Array.isArray(v) ? { arrayValue: { values: v.map(value) } } : typeof v === 'object' ? { mapValue: { fields: Object.fromEntries(Object.entries(v).map(([k, x]) => [k, value(x)])) } } : { stringValue: String(v) };
+// 여러 문서를 한 번에 쓴다. { 'box/…': {…} }
+async function writeDocs(docs) {
+  const { root, head } = await store(), writes = Object.entries(docs).map(([p, d]) => ({ update: { name: root + '/' + p, fields: value(d).mapValue.fields } })); if (!writes.length) return;
+  const r = await fetch(HOST + root + ':commit', { method: 'POST', headers: head, body: JSON.stringify({ writes }) }); if (!r.ok) throw new Error('저장 ' + r.status);
+}
+// 문서 하나에서 글자 칸 하나를 읽는다. 문서가 없으면 빈 글
+async function readText(path, key) {
+  const { root, head } = await store(), r = await fetch(HOST + root + '/' + path, { headers: head }); if (r.status === 404) return ''; if (!r.ok) throw new Error('읽기 ' + r.status);
+  return (await r.json()).fields?.[key]?.stringValue || '';
+}
+
+const equal = (a, b) => { const x = Buffer.from(String(a)), y = Buffer.from(String(b)); return x.length === y.length && crypto.timingSafeEqual(x, y); };
+
+module.exports = { env, ready, redirectUri, cookies, cookie, go, customToken, patchDoc, writeDocs, readText, equal, random: () => crypto.randomBytes(16).toString('hex') };
