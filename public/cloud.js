@@ -12,12 +12,13 @@
   async function open(onUser, onNote) {
     if (!C.apiKey || !C.projectId) { onNote('config.js에 Firebase 값이 아직 없어요.'); return null; }
     const app = FB.initializeApp(C); auth = FB.getAuth(app); fs = FB.getFirestore(app);
-    const why = new URLSearchParams(location.search).get('login');
+    // at은 어디서 막혔는지 알려 주는 번호다. 운영진이 원인을 찾을 때만 쓴다
+    const args = new URLSearchParams(location.search), why = args.get('login'), tell = (k, at) => onNote(NOTE[k] + (at = String(at || '').replace(/[^\w./-]/g, '').slice(0, 50), at ? ` (확인 번호: ${at})` : ''));
     if (why) history.replaceState(null, '', location.pathname + location.hash);
     if (why === 'ok') {
-      try { const r = await fetch('/api/session', { method: 'POST' }), { token } = await r.json(); if (!token) throw 0; await FB.signInWithCustomToken(auth, token); ls.set('rd_out', null); }
-      catch { onNote(NOTE.fail); }
-    } else if (NOTE[why]) onNote(NOTE[why]);
+      try { const r = await fetch('/api/session', { method: 'POST' }), { token } = await r.json(); if (!token) throw { code: 'session' }; await FB.signInWithCustomToken(auth, token); ls.set('rd_out', null); }
+      catch (e) { tell('fail', e.code || 'app'); }
+    } else if (NOTE[why]) tell(why, args.get('at'));
     FB.onAuthStateChanged(auth, async u => {
       // 카카오톡 안에서 열었고 스스로 로그아웃한 적이 없으면, 화면 없이 로그인되는지 한 번만 해 본다
       if (!u && !why && /KAKAOTALK/i.test(navigator.userAgent) && !ls.get('rd_out') && once('rd_auto')) { location.replace('/api/login?auto=1'); return; }

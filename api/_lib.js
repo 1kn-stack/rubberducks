@@ -2,7 +2,19 @@
 const crypto = require('crypto');
 
 const env = k => (process.env[k] || '').trim().replace(/^"([\s\S]*)"$/, '$1');
-const ready = () => ['KAKAO_REST_KEY', 'KAKAO_CLIENT_SECRET', 'FIREBASE_CLIENT_EMAIL', 'FIREBASE_PRIVATE_KEY'].every(env);
+const NEED = ['KAKAO_REST_KEY', 'KAKAO_CLIENT_SECRET', 'FIREBASE_CLIENT_EMAIL', 'FIREBASE_PRIVATE_KEY'];
+// 키 파일에서 복사할 때 따옴표, 쉼표, 칸 이름이 함께 붙거나 줄바꿈이 사라져도 읽는다
+const mail = () => (env('FIREBASE_CLIENT_EMAIL').match(/[\w.-]+@[\w-]+\.iam\.gserviceaccount\.com/) || [env('FIREBASE_CLIENT_EMAIL')])[0];
+const pem = () => {
+  const s = env('FIREBASE_PRIVATE_KEY').replace(/\\+n/g, '\n'), m = s.match(/-----BEGIN ([A-Z ]*PRIVATE KEY)-----([\s\S]+?)-----END \1-----/); if (!m) return s;
+  return `-----BEGIN ${m[1]}-----\n${m[2].replace(/[^A-Za-z0-9+/=]/g, '').replace(/(.{64})(?=.)/g, '$1\n')}\n-----END ${m[1]}-----\n`;
+};
+// 로그인 전에 알 수 있는 설정 문제. 값은 절대 내보내지 않고 어느 칸인지만 알린다
+const trouble = () => {
+  const no = NEED.filter(k => !env(k)); if (no.length) return no[0];
+  if (!/@[\w-]+\.iam\.gserviceaccount\.com$/.test(mail())) return 'FIREBASE_CLIENT_EMAIL';
+  try { crypto.createPrivateKey(pem()); return ''; } catch { return 'FIREBASE_PRIVATE_KEY'; }
+};
 
 // 카카오에 등록한 Redirect URI와 글자까지 같아야 한다
 const site = req => {
@@ -18,17 +30,17 @@ const go = (res, url, set) => { if (set) res.setHeader('Set-Cookie', set); res.s
 
 const signed = claims => {
   const b = o => Buffer.from(JSON.stringify(o)).toString('base64url'), body = b({ alg: 'RS256', typ: 'JWT' }) + '.' + b(claims);
-  return body + '.' + crypto.sign('RSA-SHA256', Buffer.from(body), env('FIREBASE_PRIVATE_KEY').replace(/\\n/g, '\n')).toString('base64url');
+  return body + '.' + crypto.sign('RSA-SHA256', Buffer.from(body), pem()).toString('base64url');
 };
 // Firebase 맞춤 토큰: 서비스 계정으로 서명한 JWT. 이 토큰은 로그인에만 쓰고 10분 뒤 못 쓰게 된다
 function customToken(uid, claims) {
-  const now = Math.floor(Date.now() / 1000), who = env('FIREBASE_CLIENT_EMAIL');
+  const now = Math.floor(Date.now() / 1000), who = mail();
   return signed({ iss: who, sub: who, aud: 'https://identitytoolkit.googleapis.com/google.identity.identitytoolkit.v1.IdentityToolkit', iat: now, exp: now + 600, uid, claims });
 }
 
 // 서버가 Firestore에 들어가는 열쇠와 주소
 async function store() {
-  const now = Math.floor(Date.now() / 1000), who = env('FIREBASE_CLIENT_EMAIL'), project = who.split('@')[1].split('.')[0], aud = 'https://oauth2.googleapis.com/token';
+  const now = Math.floor(Date.now() / 1000), who = mail(), project = who.split('@')[1].split('.')[0], aud = 'https://oauth2.googleapis.com/token';
   const t = await fetch(aud, { method: 'POST', body: new URLSearchParams({ grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion: signed({ iss: who, scope: 'https://www.googleapis.com/auth/datastore', aud, iat: now, exp: now + 600 }) }) });
   if (!t.ok) throw new Error('구글 인증 ' + t.status);
   return { root: `projects/${project}/databases/(default)/documents`, head: { Authorization: 'Bearer ' + (await t.json()).access_token, 'Content-Type': 'application/json' } };
@@ -56,4 +68,4 @@ async function readText(path, key) {
 
 const equal = (a, b) => { const x = Buffer.from(String(a)), y = Buffer.from(String(b)); return x.length === y.length && crypto.timingSafeEqual(x, y); };
 
-module.exports = { env, ready, redirectUri, cookies, cookie, go, customToken, patchDoc, writeDocs, readText, equal, random: () => crypto.randomBytes(16).toString('hex') };
+module.exports = { env, trouble, redirectUri, cookies, cookie, go, customToken, patchDoc, writeDocs, readText, equal, random: () => crypto.randomBytes(16).toString('hex') };
