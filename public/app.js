@@ -8,7 +8,7 @@ const XY = { P: [50, 62], C: [50, 90], '1B': [85, 61], '2B': [67, 42], '3B': [15
 // 게임원에서 쓰는 북마크 버튼. 보고 있는 화면의 박스스코어나 일정표 글만 담아 복사한다.
 const MARK = "javascript:(()=>{const k='rdbox',b=JSON.parse(localStorage.getItem(k)||'{}'),W=(document.querySelector('#subFrame')||{}).contentDocument||document,t=W.body.innerText,i=t.search(/^.*\\d\\d\\.\\d\\d\\s*\\(\\d\\d:\\d\\d\\).*\\n+\\s*Team\\s/m),D=/\\d+월\\s*\\d+일\\s*\\(.\\)\\s*\\d+:\\d\\d/;let id=new URLSearchParams(W.location.search).get('game_idx'),x='';if(i>=0){const e=t.indexOf('등록된 사진',i);x=t.slice(i,e<0?undefined:e);id=id||x.slice(0,60)}else{const w=W.createTreeWalker(W.body,4),n=[];let c;while(c=w.nextNode()){const s=c.data.replace(/\\s+/g,' ').trim(),p=c.parentElement;if(s&&p.getClientRects().length&&!/SCRIPT|STYLE/.test(p.tagName))n.push(s)}for(let j=0;j<n.length-1;j++)if(/^\\d+월\\s*\\d+일$/.test(n[j])&&/^\\(.\\)\\s*\\d/.test(n[j+1]))n.splice(j,2,n[j]+n[j+1]);const f=n.findIndex(s=>D.test(s)),l=n.length-1-[...n].reverse().findIndex(s=>D.test(s));if(f>=0){x=n.slice(f,l+14).join('\\n');let h=7;for(const c of x)h=(h*31+c.charCodeAt(0))>>>0;id='s'+h}}if(!x)return alert('게임원 박스스코어나 일정표 화면에서 눌러 주세요.');const cnt=()=>{const a=Object.keys(b),s=a.filter(q=>q[0]=='s').length;return[a.length-s&&'박스스코어 '+(a.length-s)+'경기',s&&'일정표 '+s+'쪽'].filter(Boolean).join(', ')};if(b[id]&&confirm('이미 담은 화면이에요. 담아둔 '+cnt()+'을 모두 비울까요? (취소하면 다시 복사만 해요)')){localStorage.removeItem(k);return}b[id]=x;localStorage.setItem(k,JSON.stringify(b));const a=document.createElement('textarea');a.value=Object.values(b).join('\\n\\n');document.body.append(a);a.select();const ok=document.execCommand('copy');a.remove();const d=document.createElement('div');d.textContent=cnt()+' 담음'+(ok?', 복사 완료':', 복사 실패. 한 번 더 눌러 주세요');d.style.cssText='position:fixed;z-index:99999;top:20px;left:20px;background:rgb(255,212,0);color:black;font:bold 20px sans-serif;padding:14px 22px;border-radius:12px';document.body.append(d);setTimeout(()=>d.remove(),2500)})()";
 const VT = { yes: '참석', no: '불참', maybe: '미정' };
-const TABS = { team: [['game', '경기'], ['rec', '기록'], ['opp', '상대']], staff: [['game', '경기'], ['collect', '취합'], ['line', '라인업'], ['rec', '기록'], ['opp', '상대'], ['man', '선수단'], ['money', '총무']], money: [['game', '경기'], ['collect', '취합'], ['rec', '기록'], ['opp', '상대'], ['man', '선수단'], ['money', '총무']] };
+const TABS = { team: [['game', '일정/투표'], ['rec', '기록'], ['opp', '상대기록'], ['cal', '전체 일정']], staff: [['game', '경기'], ['collect', '취합'], ['line', '라인업'], ['rec', '기록'], ['opp', '상대기록'], ['man', '선수단'], ['money', '총무'], ['cal', '전체 일정']], money: [['game', '경기'], ['collect', '취합'], ['rec', '기록'], ['opp', '상대기록'], ['man', '선수단'], ['money', '총무'], ['cal', '전체 일정']] };
 const D = { players: {}, staff: {}, games: {}, votes: {}, lineups: {}, drafts: {}, box: {}, base: {}, scout: {}, dues: {}, ledger: {}, uniform: {}, members: {} };
 // 로그인한 사람. role: out(로그인 전) new(이름 적기 전) wait(승인 전) team money head
 const ME = { uid: null, nick: '', role: 'out', p: '', name: '', wait: {} };
@@ -419,6 +419,32 @@ function vOpp() {
   }[on === 'memo' ? 'sum' : on]()}</div>` : h`<div class="stk">${T.res.length > 0 && kpis(T)}<div class="emp0">${all.has ? '고른 기간에는 개인 기록이 없어요.' : staff ? '이 팀의 박스스코어를 기록 탭에 붙여 넣으면 분석이 만들어져요.' : '아직 이 팀의 기록이 없어요.'}</div>${byGame(T)}</div>`}`;
 }
 
+/* ---------- 전체 일정 ---------- */
+// 우리 경기: 앞으로의 경기는 앱의 경기 목록에서, 지난 경기는 게임원 일정표와 앱의 경기를 합쳐서 보여 준다(3위 결정전은 일정표에 없다)
+const ourPast = () => keep('past|' + today(), () => {
+  const G = games().filter(g => !g.ex && (g.d < today() || g.us != null && g.us !== '')), hit = new Set();
+  const a = sched().filter(x => x.as !== '' && (same(x.a, US) || same(x.b, US))).map(x => { const i = same(x.a, US), opp = i ? x.b : x.a, g = G.find(y => y.d === x.d && same(y.opp, opp)); if (g) hit.add(g.id); const won = /^기권/.test(x.st) ? ((x.st === '기권1') === i ? 1 : -1) : 0; return { d: x.d, t: x.t, y: yr(x.d, x.div), opp, league: x.league, us: +(i ? x.as : x.bs), them: +(i ? x.bs : x.as), won, st: x.st }; });
+  return [...a, ...G.filter(g => !hit.has(g.id)).map(g => ({ d: g.d, t: g.t, y: yr(g.d), opp: g.opp, league: g.league, us: g.us, them: g.them, won: 0, st: '' }))].map(x => ({ ...x, r: x.us === '' || x.us == null ? '' : ['패', '무', '승'][Math.sign(x.won || x.us - x.them) + 1] })).sort((x, y) => (y.d + y.t).localeCompare(x.d + x.t));
+});
+// 올해 우리와 같은 조인 팀들의 경기. 몰수나 기권은 점수 대신 표시만 한다
+const grpGames = () => keep('grp', () => { const y = peers().map(p => p.season).sort().pop(), P = peers().filter(p => p.season === y); return sched().filter(x => yr(x.d, x.div) === y && P.some(p => p.league === lgOf(x.league) && p.div.split(', ').includes(x.div))); });
+const mark = st => /^기권/.test(st) ? '기권' : ['몰수', '콜드'].includes(st) ? st : '';
+const dday = d => { const n = Math.round((new Date(d + 'T00:00') - new Date(today() + 'T00:00')) / 864e5); return n ? `${n}일 남음` : '오늘 경기'; };
+const cday = x => h`<span class="cal-d"><b>${md(x.d)}</b><small>${dow(x.d)} ${x.t}</small></span>`;
+function vCal() {
+  const up = games().filter(g => !g.ex && g.d >= today() && (g.us == null || g.us === '')), all = grpGames(), on = all.length && S.seg.cal === 'all' ? 'all' : 'us'; S.seg.cal = on;
+  const head = h`${all.length > 0 && seg('cal', [['us', '우리 팀'], ['all', '같은 조 전체']])}`, at = D.base.sched?.at, foot = at && h`<p class="sub">게임원 일정은 ${md(at)}에 확인했어요.</p>`;
+  if (on === 'us') {
+    const past = ourPast(), ys = [...new Set(past.map(x => x.y))].sort().reverse(), y = ys.includes(S.cy) ? S.cy : ys[0], P = past.filter(x => x.y === y), n = k => P.filter(x => x.r === k).length;
+    return h`${head}<div class="g2"><section class="stk"><h2>다가오는 경기 ${up.length}</h2>${up.length ? h`<div class="cal">${up.map(g => { const w = win(g), v = ME.p && vote(g.id, ME.p); return h`<button data-a="calgo" data-v="${g.id}">${cday(g)}<span class="cal-m"><b>${g.opp}</b><small>${[g.league, g.place].filter(Boolean).join(' · ') || '장소 미정'}</small><small>${v ? `내 답 ${VT[v.v]} · ` : ''}투표 ${span(w)}</small></span><span class="cal-s"><b>${dday(g.d)}</b><small>${{ pre: '투표 전', on: '투표 중', end: '투표 마감' }[w.st]}</small></span></button>`; })}</div>` : h`<div class="emp0">예정된 경기가 없어요.</div>`}${foot}</section>
+    <section class="stk"><div class="row sp"><h2 class="grow">지난 경기</h2>${ys.length > 0 && h`<select id="cy" data-go="cy" aria-label="연도">${ys.map(k => h`<option value="${k}" ${k === y ? 'selected' : ''}>${k}년</option>`)}</select>`}</div>${P.length ? h`<p class="sub">${P.length}경기 ${n('승')}승 ${n('패')}패 ${n('무')}무</p><div class="cal past">${P.map(x => h`<div>${cday(x)}<span class="cal-m"><b>${x.opp}</b><small>${x.league}</small></span><span class="cal-s"><b class="${x.r === '승' ? 'good' : ''}">${x.r ? `${x.r} ${mark(x.st) === '기권' ? '' : `${x.us}:${x.them}`}` : '결과 입력 전'}</b><small>${mark(x.st)}</small></span></div>`)}</div>` : h`<div class="emp0">아직 지난 경기가 없어요.</div>`}</section></div>`;
+  }
+  const line = x => { const t = n => same(n, US) ? h`<u>${n}</u>` : n; return h`<div>${cday(x)}<span class="cal-m"><b>${t(x.a)} : ${t(x.b)}</b><small>${[lgOf(x.league), x.place].filter(Boolean).join(' · ')}</small></span><span class="cal-s"><b>${x.as === '' ? x.d < today() ? '결과 전' : dday(x.d) : mark(x.st) === '기권' ? `${x.st === '기권1' ? x.a : x.b} 승` : `${x.as}:${x.bs}`}</b><small>${mark(x.st)}</small></span></div>`; };
+  const by = (x, y) => (x.d + x.t).localeCompare(y.d + y.t), next = all.filter(x => x.as === '' && x.d >= today()).sort(by), done = all.filter(x => !next.includes(x)).sort((x, y) => by(y, x)), ms = [...new Set(done.map(x => x.d.slice(0, 7)))], m = ms.includes(S.cm) ? S.cm : ms[0], M = done.filter(x => x.d.slice(0, 7) === m);
+  return h`${head}<div class="g2"><section class="stk"><h2>다가오는 경기 ${next.length}</h2>${next.length ? h`<div class="cal">${next.map(line)}</div>` : h`<div class="emp0">예정된 경기가 없어요.</div>`}${foot}</section>
+  <section class="stk"><div class="row sp"><h2 class="grow">지난 경기</h2>${ms.length > 0 && h`<select id="cm" data-go="cm" aria-label="월">${ms.map(k => h`<option value="${k}" ${k === m ? 'selected' : ''}>${k.slice(0, 4)}년 ${+k.slice(5)}월 (${done.filter(x => x.d.slice(0, 7) === k).length}경기)</option>`)}</select>`}</div><div class="cal past">${M.map(line)}</div></section></div>`;
+}
+
 /* ---------- 선수단 ---------- */
 function vMan() {
   const y = team(US).ys[0], T = team(US, { ys: y ? [y] : null });
@@ -523,10 +549,10 @@ function paint(now) {
   $('#sw').hidden = !isStaff(); $('#v-staff').textContent = isHead() || !isStaff() ? '운영진' : '총무'; document.querySelector('.bar').classList.toggle('none', !inn);
   $('#who').innerHTML = val(ME.uid ? h`<span>${pn(ME.p) !== '(삭제된 선수)' ? pn(ME.p) : ME.name || ME.nick || '카카오 로그인'}${inn && ME.role !== 'team' ? ' · ' + ROLE[ME.role] : ''}</span><button data-a="logout">로그아웃</button>` : ''); $('#v-team').setAttribute('aria-pressed', S.view === 'team'); $('#v-staff').setAttribute('aria-pressed', S.view === 'staff');
   const tabs = !inn ? [] : tabsOf(S.view).map(([k, t]) => h`<button data-a="tab" data-v="${k}" ${S.tab === k ? new Raw('aria-current="page"') : ''}>${t}</button>`);
-  const nav = $('#tabs'), nh = val(tabs); if (nav._h !== nh) { nav.innerHTML = nav._h = nh; }
+  const nav = $('#tabs'), nh = val(tabs); nav.classList.toggle('many', tabs.length > 5); if (nav._h !== nh) { nav.innerHTML = nav._h = nh; }
   const a = document.activeElement, key = a && app.contains(a) ? a.id ? '#' + CSS.escape(a.id) : a.dataset.a ? `[data-a="${a.dataset.a}"][data-v="${CSS.escape(a.dataset.v || '')}"]${a.dataset.p ? `[data-p="${CSS.escape(a.dataset.p)}"]` : ''}` : '' : '', ss = a?.selectionStart;
   const sx = [...app.querySelectorAll('.scroll,.strip')].map(e => e.scrollLeft);
-  const v = { game: S.view === 'team' ? vTeamGame : vGame, collect: vCollect, line: vLine, rec: vRec, opp: vOpp, man: vMan, money: vMoney }[S.tab];
+  const v = { game: S.view === 'team' ? vTeamGame : vGame, collect: vCollect, line: vLine, rec: vRec, opp: vOpp, man: vMan, money: vMoney, cal: vCal }[S.tab];
   app.innerHTML = val(inn ? v() : vDoor());
   app.querySelectorAll('.scroll,.strip').forEach((e, i) => e.scrollLeft = sx[i] || 0);
   if (key) { const e = app.querySelector(key); if (e) { e.focus({ preventScroll: true }); try { if (ss != null) e.setSelectionRange(ss, ss); } catch {} } }
@@ -571,7 +597,7 @@ const A = {
   tab(v) { S.tab = v; S.vp = null; if (v === 'rec' && S.seg.rec === 'in') S.seg.rec = 'rank'; S.tm = ''; go(); setHash(); paint(true); scrollTo(0, 0); },
   paste() { A.tab('rec'); S.seg.rec = 'in'; paint(true); },
   ry(v) { S.ry = v; paint(true); }, rl(v) { S.rl = v; paint(true); }, rset(v) { [S.ry, S.rl] = v.split('|'); paint(true); }, oy(v) { S.oy = v; S.bp = ''; paint(true); }, ol(v) { S.ol = v; S.div = ''; S.bp = ''; paint(true); },
-  pick(v) { S.gid = v; go(); paint(true); }, opp(v) { S.opp = v; S.bp = S.div = S.ol = S.oy = ''; go(); paint(true); }, bp(v) { S.bp = v; paint(true); }, div(v) { S.div = v; S.bp = ''; paint(true); }, sort(v, p) { const [c, d] = S.so[p]; S.so[p] = [v, c === v ? -d : v === 'rk' || v === 'name' ? 1 : -1]; paint(true); },
+  pick(v) { S.gid = v; go(); paint(true); }, calgo(v) { A.tab('game'); A.pick(v); scrollTo(0, 0); }, cy(v) { S.cy = v; paint(true); }, cm(v) { S.cm = v; paint(true); }, opp(v) { S.opp = v; S.bp = S.div = S.ol = S.oy = ''; go(); paint(true); }, bp(v) { S.bp = v; paint(true); }, div(v) { S.div = v; S.bp = ''; paint(true); }, sort(v, p) { const [c, d] = S.so[p]; S.so[p] = [v, c === v ? -d : v === 'rk' || v === 'name' ? 1 : -1]; paint(true); },
   tm(v) { S.tm = v; S.seg.tm = 'team'; paint(true); scrollTo(0, 0); }, tmo(v) { A.tab('opp'); A.opp(v); },
   form(v) { S.f = {}; S.form = v; paint(true); },
   vote(v, p) { if (!p) return; const g = cur(); if (S.view === 'team' && win(g).st !== 'on') { paint(true); return toast('지금은 투표 기간이 아니에요.'); } const id = g.id + '__' + p, o = D.votes[id]; save('votes/' + id, o?.v === v && S.view === 'staff' ? null : { g: g.id, p, v, m: o?.m || '', at: Date.now(), by: ME.uid }); },
@@ -710,8 +736,8 @@ document.addEventListener('toggle', e => { if (e.target.id === 'lg') S.lg = e.ta
 const note = m => { $('#note').textContent = m || ''; $('#note').hidden = !m; };
 const subs = {}; let mine = null, wait = new Set(), slow = 0;
 // 역할이 바뀌면 볼 수 있는 자료만 남기고 다시 연결한다
-// 팀원은 투표만 하러 여는 일이 많아, 문서가 수백 개인 기록은 기록이나 상대를 처음 열 때 읽는다 (Firebase 무료 한도는 하루 5만 번 읽기)
-const LATER = ['box', 'base', 'scout'], later = c => ME.role === 'team' && LATER.includes(c) && !subs[c] && !['rec', 'opp'].includes(S.tab);
+// 팀원은 투표만 하러 여는 일이 많아, 문서가 수백 개인 기록은 기록이나 상대기록을 처음 열 때 읽는다. 전체 일정에는 일정표가 든 base만 있으면 된다 (Firebase 무료 한도는 하루 5만 번 읽기)
+const LATER = ['box', 'base', 'scout'], later = c => ME.role === 'team' && LATER.includes(c) && !subs[c] && !['rec', 'opp', ...(c === 'base' ? ['cal'] : [])].includes(S.tab);
 function connect() {
   const want = CAN[ME.role].filter(c => !later(c));
   Object.keys(subs).forEach(c => { if (!want.includes(c)) { subs[c](); delete subs[c]; D[c] = {}; stale(); } });
