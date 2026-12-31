@@ -44,4 +44,6 @@
 
 기록의 연도는 시즌이다. 분류에 '26년'처럼 연도가 있으면 그 해, 없으면 1, 2월 경기는 앞 시즌으로 본다(`app.js`의 `yr`).
 
+마이 페이지의 비교 계산은 `public/my.js`, KBO 타자 기록은 `public/kbo2026.js`에 있다(출처와 라이선스는 파일 첫 줄). 운영진이 기록 → 붙여 넣기에서 직접 넣은 표는 `base/kbo`에 저장되고, 있으면 그것을 먼저 쓴다.
+
 `public/boxscore.js`를 고치면 `api/_boxscore.js`에도 똑같이 복사한다. `app.js`의 `CAN`, `TABS`는 `firestore.rules`와 맞아야 한다.
