@@ -156,18 +156,23 @@
   }
 
   /* ---------- 어디에 적을지 정하기 ---------- */
-  const CATS = ['리그비', '구장비', '심판비', '용병비', '경기비', '장비', '회식', '이월금', '기타'];
-  const GUESS = [['심판비', /심판/], ['용병비', /용병/], ['구장비', /구장|야구장|대관|운동장|그라운드/], ['리그비', /리그|게임원|참가비|협회/], ['장비', /유니폼|글러브|배트|야구공|야구용품|스포츠|장비/], ['회식', /식당|고기|갈비|삼겹|치킨|호프|횟집|맥주|포차|회식|뒤풀이/]];
-  const next = (ym, n = 1) => { const m = +ym.slice(0, 4) * 12 + +ym.slice(5) - 1 + n; return `${Math.floor(m / 12)}-${p2(m % 12 + 1)}`; };
-  // x: { find(글)→선수 id 목록, player(id), dues, ledger, skip, alias, fee(달)→1인 금액, resting(선수, 달) }
-  // 결과의 to: done 이미 넣음, due 회비, in 다른 수입, out 지출, skip 넣지 않기, hold 골라야 함
+  const CATS = ['리그비', '구장비', '심판비', '용병비', '경기비', '장비', '회식', '간식', '이월금', '기타'];
+  const GUESS = [['심판비', /심판/], ['용병비', /용병/], ['구장비', /구장|야구장|대관|운동장|그라운드/], ['리그비', /리그|게임원|참가비|협회/], ['장비', /유니폼|글러브|배트|야구공|야구용품|스포츠|장비/], ['회식', /식당|고기|갈비|삼겹|치킨|호프|횟집|맥주|포차|회식|뒤풀이|송년회|점심/], ['간식', /간식|생수|음료|편의점|마트|^\s*물\s*$/]];
+  const isYm = k => /^\d{4}-\d\d$/.test(k), next = (ym, n = 1) => { const m = +ym.slice(0, 4) * 12 + +ym.slice(5) - 1 + n; return `${Math.floor(m / 12)}-${p2(m % 12 + 1)}`; };
+  // 정리해 둔 현황(closed: 기준일과 그때 잔액)에 든 거래는 건너뛴다. 기준일 안에서 잔액이 같아지는 거래까지가 그 현황이다
+  function cut(rows, c) {
+    let n = 0, hit = 0; if (c) rows.forEach((r, i) => { if (r.d <= c.d) { n = i + 1; if (r.bal === c.bal) hit = i + 1; } });
+    return { n: hit || n, ok: !n || !!hit, bal: n ? rows[n - 1].bal : 0 };
+  }
+  // x: { find(글)→선수 id 목록, player(id), dues, ledger, skip, alias, fee(달)→1인 금액, resting(선수, 달), free(선수 id), bills: 금액이 정해진 리그비·벌금, closed }
+  // 결과의 to: done 이미 넣음, due 회비·리그비·벌금(yms: 달이나 리그비 문서), in 다른 수입, out 지출, skip 넣지 않기, hold 골라야 함
   function plan(rows, x) {
-    const took = {}, paid = (p, ym) => x.dues[ym]?.paid?.[p], link = (p, ym) => took[p + ym] || Object.values(x.dues[ym]?.bank || {}).some(b => b.p === p), full = (p, ym) => took[p + ym] || paid(p, ym) === 'x' || paid(p, ym) === 'y' && link(p, ym);
-    return rows.map(r => {
+    const took = {}, paid = (p, ym) => x.dues[ym]?.paid?.[p], link = (p, ym) => took[p + ym] || x.dues[ym]?.set?.includes(p) || Object.values(x.dues[ym]?.bank || {}).some(b => b.p === p), full = (p, ym) => took[p + ym] || paid(p, ym) === 'x' || paid(p, ym) === 'y' && link(p, ym), past = cut(rows, x.closed).n, w = n => n.toLocaleString('ko-KR') + '원';
+    return rows.map((r, at) => {
       const c = r.ch || {}, o = { r, to: '', c: '', m: '', note: '', yms: [], rest: 0 }, abs = Math.abs(r.amt), led = x.ledger['b' + r.key], ym = r.d.slice(0, 7);
       const old = Object.keys(x.dues).filter(k => x.dues[k].bank?.[r.key]), b = old.length && x.dues[old[0]].bank[r.key];
-      if (x.skip[r.key] || led && !b) return { ...o, to: 'done' };
-      if (b) { b.m.forEach(k => took[b.p + k] = 1); if (old.length >= b.m.length && (!b.rest || led)) return { ...o, to: 'done' }; return { ...o, to: 'due', p: b.p, yms: b.m, rest: b.rest || 0, note: '지난번에 끝까지 저장되지 않은 거래예요' }; }
+      if (at < past || x.skip[r.key] || led && !b) return { ...o, to: 'done' };
+      if (b) { b.m.forEach(k => took[b.p + k] = 1); if (old.length >= b.m.length && (!b.rest || led)) return { ...o, to: 'done' }; return { ...o, to: 'due', p: b.p, yms: b.m, rest: b.rest || 0, open: [], note: '지난번에 끝까지 저장되지 않은 거래예요' }; }
       const text = r.memo || r.who || r.kind;
       if (r.amt < 0) { o.m = c.m ?? text; o.c = c.c || (GUESS.find(g => g[1].test(r.who + ' ' + r.memo)) || ['기타'])[0]; if (/세이프박스/.test(r.who + r.kind) && !c.to) return { ...o, to: 'hold', note: '세이프박스로 옮긴 돈이면 넣지 않기를 골라 주세요' }; return { ...o, to: c.to || 'out' }; }
       o.c = c.c || '기타'; o.m = c.m ?? text;
@@ -175,14 +180,26 @@
       if (!c.p && /이자|캐시백/.test(r.who + r.kind)) return { ...o, to: 'in', m: c.m ?? (r.who || '이자') };
       const hit = c.p ? [c.p] : x.alias[r.who] && x.player(x.alias[r.who]) ? [x.alias[r.who]] : [r.who, r.memo].map(x.find).find(a => a.length) || [];
       if (hit.length !== 1) return { ...o, to: 'hold', note: hit.length ? '이름이 여러 명이에요' : '회원 이름을 찾지 못했어요' };
-      const p = o.p = hit[0], who = x.player(p); let k = c.ym || ym, left = abs;
-      if (!x.fee(k)) return { ...o, to: 'hold', note: '1인 금액을 적으면 회비로 나눌 수 있어요' };
-      if (!c.ym && x.resting(who, k)) return { ...o, to: 'hold', note: `${+k.slice(5)}월에 휴면인 회원이에요` };
-      for (let i = 0; i < 36 && o.yms.length < (c.n || 24); i++, k = next(k)) { if (full(p, k)) continue; const f = x.fee(k); if (!f || left < f) break; o.yms.push(k); left -= f; }
-      o.max = Math.floor(abs / x.fee(ym)); o.rest = left;
-      if (!o.yms.length) return { ...o, rest: 0, to: 'hold', note: `회비 ${x.fee(ym).toLocaleString('ko-KR')}원보다 적은 금액이에요` };
-      if (left && !c.p) return { ...o, yms: [], rest: 0, to: 'hold', note: `회비 ${x.fee(ym).toLocaleString('ko-KR')}원과 금액이 달라요` };
-      const owe = Object.keys(x.dues).sort().find(z => z < o.yms[0] && x.dues[z].amount > 0 && !paid(p, z) && !took[p + z] && !x.resting(who, z));
+      const p = o.p = hit[0], who = x.player(p), f0 = x.fee(ym), hold = note => ({ ...o, yms: [], rest: 0, to: 'hold', note }); let k = c.ym || ym, left = abs;
+      // 아직 안 낸 리그비나 벌금과 금액이 맞으면 그쪽으로 본다. 회비와 함께 낸 돈(회비 + 벌금)도 나눈다
+      const open = o.open = x.bills.filter(z => z.who.includes(p) && !z.paid?.[p] && !took[p + z.id]), tot = a => a.reduce((n, z) => n + z.amount, 0); let pre = [];
+      if (c.b && c.b !== 'due') { pre = open.filter(z => z.id === c.b); if (tot(pre) > abs) return hold(`${pre[0].title} ${w(pre[0].amount)}보다 적은 금액이에요`); }
+      else if (!c.b && !c.ym && !c.n && open.length) {
+        const all = open.slice(0, 6).reduce((a, z) => [...a, ...a.map(y => [...y, z])], [[]]).slice(1).sort((a, z) => a.length - z.length || tot(z) - tot(a));
+        const mix = f0 && all.find(a => tot(a) < abs && (abs - tot(a)) % f0 === 0 && (abs % f0 || a.some(z => z.amount > f0))); // 회비만으로도 나누어떨어지면, 회비보다 큰 리그비가 있을 때만 함께 낸 돈으로 본다
+        pre = all.find(a => tot(a) === abs) || mix || []; if (pre.length && f0 && abs % f0 === 0) o.same = abs / f0;
+      }
+      pre.forEach(z => { o.yms.push(z.id); left -= z.amount; });
+      if (left && !(c.b && c.b !== 'due')) {
+        if (!x.fee(k)) return hold('1인 금액을 적으면 회비로 나눌 수 있어요');
+        if (!c.ym && (x.resting(who, k) || x.free(p))) return hold(x.free(p) ? '회비가 면제인 회원이에요' : `${+k.slice(5)}월에 휴면인 회원이에요`);
+        o.max = Math.floor(left / f0); let n = 0;
+        for (let i = 0; i < 36 && n < (c.n || 24); i++, k = next(k)) { if (full(p, k)) continue; const f = x.fee(k); if (!f || left < f) break; o.yms.push(k); left -= f; n++; }
+      }
+      o.rest = left;
+      if (!o.yms.length) return hold(`회비 ${w(f0)}보다 적은 금액이에요`);
+      if (left && !c.p) return hold(`회비 ${w(f0)}과 금액이 달라요`);
+      const m1 = o.yms.find(isYm), owe = m1 && Object.keys(x.dues).filter(isYm).sort().find(z => z < m1 && x.dues[z].amount > 0 && !paid(p, z) && !took[p + z] && !x.resting(who, z));
       if (owe) o.owe = owe; o.yms.forEach(z => took[p + z] = 1); return { ...o, to: 'due' };
     });
   }
@@ -192,11 +209,11 @@
       const r = o.r, L = (t, c, m, amt) => { out['ledger/b' + r.key] = { d: r.d, t, c, m: String(m || '').slice(0, 60), amt }; };
       if (o.to === 'in' || o.to === 'out') L(o.to, o.c, o.m, Math.abs(r.amt));
       if (o.to !== 'due') return;
-      o.yms.forEach(k => { const id = 'dues/' + k, d = out[id] || x.dues[k] || { amount: 0, paid: {} }; out[id] = { ...d, amount: d.amount > 0 ? d.amount : x.fee(k), paid: { ...d.paid, [o.p]: 'y' }, bank: { ...d.bank, [r.key]: { p: o.p, m: o.yms, rest: o.rest } } }; });
+      o.yms.forEach(k => { const id = 'dues/' + k, d = out[id] || x.dues[k] || { amount: 0, paid: {} }; out[id] = { ...d, amount: d.amount > 0 ? d.amount : x.fee(k), paid: { ...(d.amount > 0 ? {} : x.stamp), ...d.paid, [o.p]: 'y' }, bank: { ...d.bank, [r.key]: { p: o.p, m: o.yms, rest: o.rest } }, ...(isYm(k) ? {} : { at: { ...d.at, [o.p]: r.d } }) }; });
       if (o.rest) L('in', '기타', `${x.player(o.p).name} 회비 외 입금`, o.rest);
     });
     return out;
   }
-  root.Bank = { file, text: t => table(grid(t)), plan, docs, CATS, next, _: { sha1, sha2, unlock } };
+  root.Bank = { file, text: t => table(grid(t)), plan, docs, cut, CATS, next, isYm, _: { sha1, sha2, unlock } };
   if (typeof module !== 'undefined') module.exports = root.Bank;
 })(typeof window !== 'undefined' ? window : globalThis);
