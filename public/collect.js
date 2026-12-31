@@ -59,6 +59,6 @@
     return names.map(n => [n, (head ? [...k].reverse().find(x => x.i < n.i) : k.find(x => x.i > n.i))?.v]);
   }
   const isUniform = t => (String(t).match(/상의|하의|몸무게|체중|누빔|겨드랑이|배번|모자/g) || []).length >= 3 || String(t).split('\n').some(l => l.split('/').length >= 15);
-  root.Votes = { parse, isUniform };
+  root.Votes = { parse, isUniform, finder };
   if (typeof module !== 'undefined') module.exports = root.Votes;
 })(typeof window !== 'undefined' ? window : globalThis);

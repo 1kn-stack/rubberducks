@@ -497,7 +497,7 @@ function vCollect() {
 }
 
 /* ---------- 총무 ---------- */
-const cash = () => { const led = list('ledger').sort((a, b) => b.d.localeCompare(a.d)), f = t => sum(led.filter(x => x.t === t), x => x.amt); return { led, dt: sum(list('dues'), d => d.amount * Object.values(d.paid || {}).filter(x => x === 'y').length), inn: f('in'), out: f('out') }; };
+const cashOf = (du, le) => { const led = L(0, le).sort((a, b) => b.d.localeCompare(a.d)), f = t => sum(led.filter(x => x.t === t), x => x.amt); return { led, dt: sum(L(0, du), d => d.amount * Object.values(d.paid || {}).filter(x => x === 'y').length), inn: f('in'), out: f('out') }; }, cash = () => cashOf(D.dues, D.ledger);
 // 팀원이 보는 회비 화면. 보기만 하고, 금액이 정해진 달만 보여 준다
 function vDues() {
   if (deny.dues || deny.ledger) return h`<div class="emp0">회비 화면을 준비하고 있어요. 운영진이 열면 여기서 볼 수 있어요.</div>`;
@@ -517,17 +517,54 @@ function vDues() {
     ${A1.length ? h`<p>${y}년 수입 <b>${won(tot('in'))}</b> · 지출 <b>${won(tot('out'))}</b></p>${Object.keys(by).length > 0 && h`<p class="sub">지출 항목: ${Object.entries(by).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} ${won(v)}`).join(' · ')}</p>`}<div class="cal past">${A1.map(x => h`<div><span class="cal-d"><b>${x.d.length > 7 ? md(x.d) : +x.d.slice(5) + '월'}</b></span><span class="cal-m"><b>${x.n}</b>${x.m && h`<small>${x.m}</small>`}</span><span class="cal-s"><b class="${x.t === 'in' ? 'good' : ''}">${x.t === 'in' ? '+' : '-'}${won(x.amt)}</b></span></div>`)}</div>` : h`<div class="emp0">아직 적은 내역이 없어요.</div>`}</section></div>`;
 }
 
+/* ---------- 통장 거래내역 넣기 (읽기와 계산은 bank.js) ---------- */
+// 건너뛸 거래, 이름이 다른 입금자, 마지막으로 넣은 날은 운영진만 읽는 staff/_bank에 둔다
+const BERR = { need: '비밀번호가 걸린 파일이에요. 비밀번호를 적고 열기를 눌러 주세요.', pw: '비밀번호가 맞지 않아요. 다시 적어 주세요.', old: '이 파일은 바로 열 수 없어요. 엑셀에서 연 다음 표를 복사해서 붙여 넣어 주세요.', web: '이 브라우저에서는 파일을 열 수 없어요. 크롬이나 사파리로 열거나, 표를 복사해서 붙여 넣어 주세요.', col: '거래 후 잔액 칸을 찾지 못했어요. 표의 모든 칸을 함께 복사해 주세요.', none: '거래 내역을 찾지 못했어요. 카카오뱅크에서 받은 거래내역이 맞는지 확인해 주세요.' };
+const lastFee = () => { const k = Object.keys(D.dues).filter(m => D.dues[m].amount > 0).sort().pop(); return k ? D.dues[k].amount : 0; };
+function bctx() {
+  const o = D.staff._bank || {}, fd = Votes.finder(players()), fee = S.bank.fee || lastFee();
+  return { find: s => [...new Set(fd(s || '').map(n => n.id))], player: id => D.players[id] && !D.players[id].off ? D.players[id] : null, dues: D.dues, ledger: D.ledger, skip: o.skip || {}, alias: o.alias || {}, fee: ym => D.dues[ym]?.amount > 0 ? D.dues[ym].amount : fee, resting };
+}
+const bplan = () => { const x = bctx(), pl = Bank.plan(S.bank.rows, x), out = Bank.docs(pl, x), b = S.bank, first = b.open > 0 && !D.staff._bank?.last && !list('ledger').some(l => l.c === '이월금'), on = first && (b.first ?? (!list('ledger').length && !cash().dt)); if (on) out['ledger/b0'] = { d: b.rows[0].d, t: 'in', c: '이월금', m: '통장에 있던 돈', amt: b.open }; return { x, pl, out, first, on }; };
+const mon = (a, d) => a.map(k => (k.slice(0, 4) === d.slice(0, 4) ? '' : k.slice(2, 4) + '년 ') + +k.slice(5) + '월').join(', ');
+function bline(o, i) {
+  const r = o.r, c = r.ch || {}, open = r.ed || o.to === 'hold', opt = (v, t, on) => h`<option value="${v}" ${on ? 'selected' : ''}>${t}</option>`, sel = (go, name, a) => h`<select data-go="${go}" data-p="${i}" id="${go}${i}" aria-label="${name}">${a}</select>`, ym = r.d.slice(0, 7);
+  const say = o.to === 'due' ? h`<b>${pn(o.p)}</b> ${mon(o.yms, r.d)} 회비${o.rest ? `, 나머지 ${won(o.rest)}은 다른 수입` : ''}` : o.to === 'hold' ? h`${o.note}${r.memo ? ` · 메모: ${r.memo}` : ''}` : o.to === 'skip' ? '넣지 않아요' : h`<b>${o.c}</b>${o.m ? ' ' + o.m : ''}`;
+  const cat = () => [sel('bc', '항목', Bank.CATS.map(k => opt(k, k, k === o.c))), h`<label class="full">장부에 적을 내용<input id="bm${i}" data-go="bm" data-p="${i}" value="${o.m}" maxlength="60"></label>`];
+  return h`<div class="bk"><div class="t"><b>${md(r.d)} ${r.who || r.kind}</b><b>${r.amt > 0 ? '+' : '-'}${won(Math.abs(r.amt))}</b></div><div class="l"><span>${say}</span>${o.to !== 'hold' && h`<button data-a="bed" data-v="${i}">${r.ed ? '접기' : '고치기'}</button>`}</div>${o.owe && h`<p class="warn">${mon([o.owe], r.d)} 회비가 미납이에요. 그 달 회비로 낸 돈이면 고쳐 주세요.</p>`}${o.to === 'due' && o.note && h`<p class="warn">${o.note}</p>`}
+  ${open && h`<div class="f2">${r.amt > 0 ? h`<div class="full">${sel('bto', '어디에 적을지', [o.to === 'hold' && opt('', '골라 주세요', true), opt('in', '다른 수입', o.to === 'in'), opt('skip', '넣지 않기', o.to === 'skip'), h`<optgroup label="회비로 낸 회원">${players().map(p => opt(p.id, p.name, o.to === 'due' && o.p === p.id))}</optgroup>`])}</div>` : h`<div class="full">${sel('bto', '어디에 적을지', [o.to === 'hold' && opt('', '골라 주세요', true), opt('out', '지출', o.to === 'out'), opt('skip', '넣지 않기', o.to === 'skip')])}</div>`}
+  ${o.to === 'due' && [h`<label>시작하는 달${sel('bym', '시작하는 달', Array.from({ length: 25 }, (_, n) => Bank.next(ym, n - 12)).map(k => opt(k, `${k.slice(0, 4)}년 ${+k.slice(5)}월`, k === o.yms[0])))}</label>`, o.max > 1 && h`<label>몇 달치${sel('bn', '몇 달치', Array.from({ length: Math.min(o.max, 24) }, (_, n) => opt(n + 1, `${n + 1}달`, n + 1 === o.yms.length)))}</label>`]}${['in', 'out'].includes(o.to) && cat()}</div>`}</div>`;
+}
+function vBank() {
+  const b = S.bank ||= {}, top = h`<div class="row sp"><h2>통장 거래내역 넣기</h2><button data-a="bclose">${b.rows ? '취소' : '닫기'}</button></div>`;
+  if (S.busy) return h`<div class="emp0">저장하는 중이에요. 화면을 닫지 마세요.</div>`;
+  if (!b.rows) return h`<div class="stk" style="max-width:620px">${top}<p class="sub">카카오뱅크 앱의 모임통장 관리 메뉴에서 거래내역을 엑셀로 받은 뒤, 메일로 온 파일을 고르세요. 이미 넣은 거래는 건너뛰니 기간이 겹쳐도 괜찮아요.</p>
+  <label>엑셀 파일<input type="file" id="bfile"></label>${b.f && h`<p>고른 파일: <b>${b.f.name}</b></p>`}${b.err && h`<p class="warn" role="alert">${BERR[b.err]}</p>`}${b.lock && h`<label>파일 비밀번호<input type="password" id="bpw" data-f="bpw" inputmode="numeric" autocomplete="off" value="${S.f.bpw ?? ''}"></label><p class="sub">보통 통장 주인의 생년월일 6자리예요.</p><button class="pri" data-a="bopen">열기</button>`}
+  <p class="sub">파일과 비밀번호는 이 기기에서만 쓰고 저장하지 않아요. 계좌번호도 읽지 않아요.</p>${b.how ? h`<label>복사한 거래내역 표<textarea id="bpaste" data-f="bpaste" style="min-height:120px">${S.f.bpaste ?? ''}</textarea></label><button data-a="btext">읽기</button>` : h`<div class="row"><button data-a="bhow">파일 대신 붙여 넣기</button></div>`}</div>`;
+  const { pl, out, first, on } = bplan(), n = t => pl.filter(o => o.to === t), sect = (t, name, sub) => { const a = pl.map((o, i) => [o, i]).filter(([o]) => o.to === t); return a.length > 0 && h`<section class="stk"><div class="row sp"><h3>${name} ${a.length}건</h3>${t === 'hold' && a.filter(([o]) => o.r.amt > 0).length > 2 && h`<button data-a="ball">입금은 모두 다른 수입으로</button>`}</div>${sub && h`<p class="sub">${sub}</p>`}<div>${a.map(([o, i]) => bline(o, i))}</div></section>`; };
+  const nd = { ...D.dues }, nl = { ...D.ledger }; Object.entries(out).forEach(([k, v]) => { const [c, id] = k.split('/'); (c === 'dues' ? nd : nl)[id] = v; });
+  const t = cashOf(nd, nl), after = t.dt + t.inn - t.out, gap = after - b.bal, left = -sum([...n('hold'), ...n('skip')], o => o.r.amt), done = n('done').length, cnt = pl.length - done - n('hold').length, R = b.rows, now = !(D.staff._bank?.last > R[R.length - 1].d);
+  // 손으로 납부를 표시했지만 통장 입금과 이어지지 않은 사람
+  const lone = Object.keys(nd).filter(k => k >= R[0].d.slice(0, 7) && k <= R[R.length - 1].d.slice(0, 7) && nd[k].amount > 0).sort().map(k => [k, players().filter(p => nd[k].paid?.[p.id] === 'y' && !Object.values(nd[k].bank || {}).some(z => z.p === p.id))]).filter(([, a]) => a.length);
+  return h`<div class="stk">${top}<div class="cardx"><p><b>${yd(R[0].d)}~${(R[0].d.slice(0, 4) === R[R.length - 1].d.slice(0, 4) ? md : yd)(R[R.length - 1].d)} 거래 ${R.length}건</b>${done ? `, 이미 넣은 ${done}건은 건너뛰어요.` : ''}</p>${b.gap.length > 0 && h`<p class="warn">${[...new Set(b.gap)].slice(0, 4).map(md).join(', ')} 앞뒤로 잔액이 이어지지 않아요. 빠진 거래가 있는지 확인해 주세요.</p>`}${b.bad > 0 && h`<p class="warn">금액이나 잔액을 읽지 못한 줄이 ${b.bad}개 있어요.</p>`}
+  <label>월 회비 1인 금액<input type="number" inputmode="numeric" id="bfee" data-go="bfee" value="${b.fee || lastFee() || ''}" placeholder="예: 30000"></label><p class="sub">금액을 정해 두지 않은 달에만 써요. 정해 둔 달은 그 달 금액으로 계산해요.</p>
+  ${first && h`<div class="row sp"><span class="grow">첫 거래 전 통장에 있던 <b>${won(b.open)}</b>${on ? '을 이월금으로 함께 넣어요.' : '은 넣지 않아요.'}${!on && b.first == null ? ' 앱에 이미 적은 돈이 있어서예요.' : ''}</span><button data-a="bfirst" data-v="${on ? '' : 1}">${on ? '빼기' : '넣기'}</button></div>`}</div></div>
+  <div class="g2" style="margin-top:20px"><div class="stk" style="gap:24px">${sect('hold', '골라 주세요', '고르지 않은 거래는 넣지 않고 다음에 다시 보여 드려요.')}${sect('due', '회비')}</div><div class="stk" style="gap:24px">${sect('out', '지출')}${sect('in', '다른 수입')}${sect('skip', '넣지 않을 거래')}</div></div>
+  <div class="cardx" style="margin-top:20px"><p>저장하면 앱의 남은 돈 <b>${won(after)}</b>${now && h`<br>통장 잔액 <b>${won(b.bal)}</b>`}</p>${now && (gap === 0 ? h`<p class="good">통장 잔액과 같아요.</p>` : h`<p class="warn">통장 잔액보다 ${won(Math.abs(gap))} ${gap > 0 ? '많아요' : '적어요'}. ${gap === left && left ? '고르지 않았거나 넣지 않을 거래만큼의 차이예요.' : '이 파일보다 앞선 거래나 이월금이 빠졌는지, 손으로 적은 내역과 겹치는지 확인해 주세요.'}</p>`)}${now && gap !== 0 && lone.map(([k, a]) => h`<p class="warn">${mon([k], R[0].d)} 납부로 표시했지만 이 파일에서 입금을 찾지 못한 ${a.length}명: ${a.map(p => p.name).join(', ')}</p>`)}<p class="sub">지출과 다른 수입은 내용 칸까지 팀원에게 보여요. 사람 이름이 있으면 저장하기 전에 고쳐 주세요.</p><button class="pri" data-a="bsave" ${S.busy || !(cnt || Object.keys(out).length) ? 'disabled' : ''}>${cnt}건 저장</button></div>`;
+}
 function vMoney() {
+  if (S.form === 'bank') return vBank();
   const ym = S.f.ym || today().slice(0, 7), du = D.dues[ym] || { amount: 0, paid: {} }, P = restLast(players(), ym), paid = P.filter(p => du.paid?.[p.id] === 'y'), fr = P.filter(p => du.paid?.[p.id] === 'x'), zz = P.filter(p => !du.paid?.[p.id] && resting(p, ym)), owe = P.filter(p => !du.paid?.[p.id] && !resting(p, ym));
-  const { dt, led, inn, out } = cash();
+  const { dt, led, inn, out } = cash(), bk = D.staff._bank?.last ? D.staff._bank : null, few = S.f.lall ? led : led.slice(0, 30);
   const g = cur(), gy = g ? going(g.id).length : 0, c = +S.f.cost || 0, each = gy ? Math.ceil(c / gy / 100) * 100 : 0;
   return h`${seg('money', [['1', '회비'], ['2', '장부·경기비']], 1)}<div class="g2 two" data-on="${S.seg.money}"><div class="stk p1"><div class="money"><p class="sub">남은 돈</p><b class="big">${won(dt + inn - out)}</b><p class="sub">회비 ${won(dt)} + 다른 수입 ${won(inn)} - 지출 ${won(out)}</p></div>
+  <div class="cardx"><button data-a="bank">통장 거래내역 넣기</button><p class="sub">${bk ? h`${yd(bk.last)} 거래까지 넣었고, 그때 통장 잔액은 ${won(bk.bal)}이에요. ${bk.bal === dt + inn - out ? '앱의 남은 돈과 같아요.' : `앱의 남은 돈과 ${won(Math.abs(bk.bal - dt - inn + out))} 차이 나요.`}` : '카카오뱅크에서 받은 엑셀을 고르면 회비와 장부가 자동으로 채워져요.'}</p></div>
   <h2>월 회비</h2><div class="f2"><label>달<input type="month" id="ym" data-f="ym" value="${ym}"></label><label>1인 금액<div class="row" style="flex-wrap:nowrap"><input type="number" inputmode="numeric" id="due" data-f="due" value="${S.f.due ?? (du.amount || '')}" placeholder="예: 30000"><button data-a="due" data-v="${ym}">저장</button></div></label></div>
   <p><b>납부 ${paid.length}명</b> · 미납 ${owe.length}명${fr.length ? ` · 면제 ${fr.length}명` : ''}${zz.length ? ` · 휴면 ${zz.length}명` : ''}</p>${du.amount ? h`<p>걷힌 돈 <b>${won(paid.length * du.amount)}</b> / 걷을 돈 ${won((paid.length + owe.length) * du.amount)}</p>` : h`<p class="warn">1인 금액을 저장해야 납부를 표시하고 합계를 계산할 수 있어요.</p>`}
   <div class="dues">${P.map(p => { const v = du.paid?.[p.id], z = !v && resting(p, ym); return h`<button class="${v || (z ? 'zz' : '')}" data-a="paid" data-v="${p.id}" data-p="${ym}">${p.name}<small>${v === 'y' ? '납부' : v === 'x' ? '면제' : z ? '휴면' : '미납'}${!z && D.staff[p.id]?.stu ? ' · 학생' : ''}</small></button>`; })}</div><p class="sub">누를 때마다 미납, 납부, 면제 순으로 바뀌어요. 휴면 회원은 자동으로 면제돼요. 휴면과 학생은 선수단 → 회원 구분에서 정해요.</p><button data-a="msg" data-v="due" ${owe.length && du.amount ? '' : 'disabled'}>미납 안내 문구</button></div>
-  <div class="stk p2"><h2>수입·지출 적기</h2><div class="f2"><label>날짜<input type="date" id="l_d" data-f="l_d" value="${S.f.l_d ?? today()}"></label><label>구분<select id="l_t" data-f="l_t">${[['out', '지출'], ['in', '수입']].map(([k, t]) => h`<option value="${k}" ${(S.f.l_t || 'out') === k ? 'selected' : ''}>${t}</option>`)}</select></label><label>항목<select id="l_c" data-f="l_c">${['리그비', '구장비', '심판비', '용병비', '장비', '회식', '이월금', '기타'].map(k => h`<option ${(S.f.l_c || '리그비') === k ? 'selected' : ''}>${k}</option>`)}</select></label><label>금액<input type="number" inputmode="numeric" id="l_a" data-f="l_a" value="${S.f.l_a ?? ''}"></label><label class="full">내용<input id="l_m" data-f="l_m" value="${S.f.l_m ?? ''}"></label></div><button class="pri" data-a="ladd">장부에 추가</button>
+  <div class="stk p2"><h2>수입·지출 적기</h2><div class="f2"><label>날짜<input type="date" id="l_d" data-f="l_d" value="${S.f.l_d ?? today()}"></label><label>구분<select id="l_t" data-f="l_t">${[['out', '지출'], ['in', '수입']].map(([k, t]) => h`<option value="${k}" ${(S.f.l_t || 'out') === k ? 'selected' : ''}>${t}</option>`)}</select></label><label>항목<select id="l_c" data-f="l_c">${Bank.CATS.map(k => h`<option ${(S.f.l_c || '리그비') === k ? 'selected' : ''}>${k}</option>`)}</select></label><label>금액<input type="number" inputmode="numeric" id="l_a" data-f="l_a" value="${S.f.l_a ?? ''}"></label><label class="full">내용<input id="l_m" data-f="l_m" value="${S.f.l_m ?? ''}"></label></div><button class="pri" data-a="ladd">장부에 추가</button>
   ${g && h`<div class="cardx"><h3>경기비 나누기</h3><p class="sub">${md(g.d)} ${g.opp}전 참석 ${gy}명 기준. 경기 탭에서 고른 경기를 따라가요.</p><label>총 비용<input type="number" inputmode="numeric" id="cost" data-f="cost" value="${S.f.cost ?? ''}"></label><div class="row sp"><b>${c && gy ? `1인 ${won(each)}` : ''}</b><button data-a="msg" data-v="split">나눠서 안내 문구</button></div></div>`}
-  <h2>장부</h2><p class="sub">팀원도 회비 메뉴에서 납부 현황과 장부를 볼 수 있어요. 내용 칸에 적은 글도 그대로 보여요.</p>${led.length ? h`<div class="chk">${led.map(x => h`<div><span><b>${x.t === 'in' ? '+' : '-'}${won(x.amt)}</b><small>${md(x.d)} ${x.c}${x.m ? ' · ' + x.m : ''}</small></span><button data-a="ldel" data-v="${x.id}">${S.arm === x.id ? '한 번 더' : '삭제'}</button></div>`)}</div>` : h`<div class="emp0">아직 적은 내역이 없어요. 현재 잔액은 수입의 이월금으로 먼저 넣어 주세요.</div>`}</div></div>`;
+  <h2>장부</h2><p class="sub">팀원도 회비 메뉴에서 납부 현황과 장부를 볼 수 있어요. 내용 칸에 적은 글도 그대로 보여요.</p>${led.length ? h`<div class="chk">${few.map(x => h`<div><span><b>${x.t === 'in' ? '+' : '-'}${won(x.amt)}</b><small>${md(x.d)} ${x.c}${x.m ? ' · ' + x.m : ''}</small></span><button data-a="ldel" data-v="${x.id}">${S.arm === x.id ? '한 번 더' : '삭제'}</button></div>`)}</div>${few.length < led.length && h`<button data-a="lall">지난 내역 ${led.length - few.length}건 더 보기</button>`}` : h`<div class="emp0">아직 적은 내역이 없어요. 현재 잔액은 수입의 이월금으로 먼저 넣어 주세요.</div>`}</div></div>`;
 }
 
 /* ---------- 로그인 전, 이름 적기, 승인 전 ---------- */
@@ -732,10 +769,33 @@ const A = {
   usent() { const a = ready(); Promise.all(a.map(({ id, ...o }) => save('uniform/' + id, { ...o, sent: today() }))).then(r => r.every(Boolean) && toast(`${a.length}명을 전달 완료로 옮겼어요.`)); },
   uback(v) { const { sent, ...o } = D.uniform[v]; save('uniform/' + v, o); },
   uadd(v) { const o = D.uniform[v]; save('players/p' + uid(), { name: o.name, no: o.no, pos: [] }).then(k => k && toast(`${o.name} 선수를 선수단에 추가했어요.`)); },
-  due(ym) { const a = +S.f.due; if (!(a > 0)) return toast('금액을 적어 주세요.'); delete S.f.due; const o = D.dues[ym]; save('dues/' + ym, { amount: a, paid: o?.paid || {} }).then(k => k && toast('회비 금액을 저장했어요.')); },
-  paid(p, ym) { const o = D.dues[ym] || { amount: 0, paid: {} }; if (!(o.amount > 0)) return toast('1인 금액을 먼저 저장해 주세요.'); const c = o.paid?.[p], paid = { ...o.paid }; if (!c) paid[p] = 'y'; else if (c === 'y') paid[p] = 'x'; else delete paid[p]; save('dues/' + ym, { ...o, paid }); },
+  due(ym) { const a = +S.f.due; if (!(a > 0)) return toast('금액을 적어 주세요.'); delete S.f.due; const o = D.dues[ym]; save('dues/' + ym, { ...o, amount: a, paid: o?.paid || {} }).then(k => k && toast('회비 금액을 저장했어요.')); },
+  paid(p, ym) { const o = D.dues[ym] || { amount: 0, paid: {} }; if (!(o.amount > 0)) return toast('1인 금액을 먼저 저장해 주세요.'); const c = o.paid?.[p], paid = { ...o.paid }; if (!c) paid[p] = 'y'; else if (c === 'y') paid[p] = 'x'; else delete paid[p]; const n = { ...o, paid }; if (c === 'y' && o.bank) n.bank = Object.fromEntries(Object.entries(o.bank).filter(([, b]) => b.p !== p)); save('dues/' + ym, n); },
   ladd() { const a = +S.f.l_a; if (!(a > 0)) return toast('금액을 적어 주세요.'); const x = { d: S.f.l_d || today(), t: S.f.l_t || 'out', c: S.f.l_c || '리그비', amt: a, m: (S.f.l_m || '').trim() }; ['l_a', 'l_m'].forEach(k => delete S.f[k]); save('ledger/' + uid(), x).then(k => k && toast('장부에 적었어요.')); },
-  ldel(v) { if (arm(v)) save('ledger/' + v, null); }
+  ldel(v) { if (arm(v)) save('ledger/' + v, null); }, lall() { S.f.lall = 1; paint(true); },
+  bank() { S.form = 'bank'; paint(true); scrollTo(0, 0); }, bclose() { S.bank = null; S.form = ''; S.f = {}; paint(true); scrollTo(0, 0); }, bhow() { S.bank.how = 1; paint(true); },
+  async bread(get) {
+    const b = S.bank; b.err = ''; try { const r = await get(); S.f = {}; S.bank = r; scrollTo(0, 0); } catch (e) { b.err = BERR[e.code] ? e.code : 'old'; if (e.code === 'need' || e.code === 'pw') b.lock = 1; delete S.f.bpw; } paint(true);
+    if (S.bank.lock && !S.bank.rows) $('#bpw')?.focus();
+  },
+  bpick(f) { S.bank = { f, how: S.bank?.how }; delete S.f.bpw; return A.bread(() => Bank.file(f, '')); },
+  async bopen() { const pw = (S.f.bpw || '').trim(), f = S.bank?.f; if (!pw || !f) return toast('비밀번호를 적어 주세요.'); toast('파일을 여는 중이에요.'); await new Promise(r => setTimeout(r, 40)); return A.bread(() => Bank.file(f, pw)); },
+  btext() { const t = S.f.bpaste || ''; if (!t.trim()) return toast('거래내역 표를 먼저 붙여 넣어 주세요.'); return A.bread(async () => Bank.text(t)); },
+  bfee(v) { S.bank.fee = +v > 0 ? +v : 0; paint(true); }, bfirst(v) { S.bank.first = !!v; paint(true); }, bed(i) { const r = S.bank.rows[i]; r.ed = !r.ed; paint(true); },
+  // 고른 값은 거래에 붙여 두고(ch), 화면을 그릴 때마다 처음부터 다시 나눈다. 한 거래의 달을 바꾸면 같은 사람의 다음 입금도 따라 바뀐다
+  bch(i, o) { const r = S.bank.rows[i]; r.ch = { ...r.ch, ...o }; r.ed = true; paint(true); }, bnow(i) { return bplan().pl[i]; },
+  bto(v, i) { if (!v) return; const was = S.bank.rows[i].ch || {}; S.bank.rows[i].ch = { m: was.m, c: was.c }; A.bch(i, ['in', 'out', 'skip'].includes(v) ? { to: v } : { p: v }); },
+  bym(v, i) { A.bch(i, { p: A.bnow(i).p, ym: v }); }, bn(v, i) { const o = A.bnow(i); A.bch(i, { p: o.p, ym: o.yms[0], n: +v }); }, bc(v, i) { A.bch(i, { c: v }); },
+  bm(v, i) { const r = S.bank.rows[i]; r.ch = { ...r.ch, m: v.trim() }; }, ball() { bplan().pl.forEach(o => { if (o.to === 'hold' && o.r.amt > 0) o.r.ch = { to: 'in' }; }); paint(true); },
+  async bsave() {
+    if (S.busy || !S.bank?.rows) return; const { x, pl, out } = bplan(), b = S.bank, end = b.rows[b.rows.length - 1], o = D.staff._bank || {}, skip = { ...x.skip }, alias = { ...x.alias };
+    pl.forEach(({ r, to, p }) => { if (to === 'skip') skip[r.key] = 1; if (!r.ch || !r.who || r.amt < 0) return; const f = x.find(r.who); if (to === 'due' && r.ch.p && !(f.length === 1 && f[0] === p) && !/회비|입금|이체|\d/.test(r.who)) alias[r.who] = p; else if (to === 'in' || to === 'skip') delete alias[r.who]; });
+    S.busy = true; const jobs = Object.entries(out), say = t => { toast(t); clearTimeout(tt); }; let i = 0, bad = 0; say('저장하는 중이에요. 화면을 닫지 마세요.');
+    const run = async () => { while (i < jobs.length) { const [k, d] = jobs[i++]; if (!await save(k, d)) bad++; } }; await Promise.all([1, 2, 3, 4, 5, 6].map(run));
+    if (!bad && !await save('staff/_bank', { ...o, skip, alias, ...(o.last > end.d ? {} : { last: end.d, bal: b.bal }), at: today() })) bad++;
+    S.busy = false; const n = t => pl.filter(z => z.to === t).length; if (!bad && !n('hold')) { S.bank = null; S.form = ''; } b.rows?.forEach(r => r.ed = false); paint(true); if (!S.bank) scrollTo(0, 0);
+    toast(bad ? '일부를 저장하지 못했어요. 다시 눌러 주세요.' : `회비 ${n('due')}건, 장부 ${n('in') + n('out')}건을 넣었어요.${n('hold') ? ` ${n('hold')}건이 남았어요.` : ''}`);
+  }
 };
 const boxKeys = b => [b.d, b.t, b.league, b.div, b.place, !!b.forfeit, b.teams.map(t => [t.name, t.r, t.h, t.e, t.bat, t.pit])]; // 칸 순서와 상관없이 견주기
 // 일정표 저장: 같은 경기는 새 내용으로 바꾸고, 시간이나 날짜가 옮겨진 예정 경기는 옛 줄을 지운다
@@ -747,10 +807,11 @@ async function keepSched(sc, at, all = sc) {
 
 let dragged = false;
 document.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (!b || b.disabled) return; if (dragged) { dragged = false; return; } A[b.dataset.a]?.(b.dataset.v, b.dataset.p); });
+document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'bpw') { S.f.bpw = e.target.value; A.bopen(); } });
 document.addEventListener('input', e => { const f = e.target.dataset.f; if (f) S.f[f] = e.target.value; });
 document.addEventListener('change', e => {
-  const t = e.target; if (t.dataset.go) { const v = t.value; t.blur(); return A[t.dataset.go](v); }
-  if (t.id === 'dbfile' && t.files[0]) A.dbload(t.files[0]); if (t.id === 'gofile' && t.files[0]) A.fload(t.files[0]);
+  const t = e.target; if (t.dataset.go) { const v = t.value; t.blur(); return A[t.dataset.go](v, t.dataset.p); }
+  if (t.id === 'dbfile' && t.files[0]) A.dbload(t.files[0]); if (t.id === 'gofile' && t.files[0]) A.fload(t.files[0]); if (t.id === 'bfile' && t.files[0]) A.bpick(t.files[0]);
   if (t.dataset.f === 'ym') { delete S.f.due; if (t.value) paint(true); } if (t.dataset.f === 'cost') paint(); if (t.dataset.f === 'py' && S.parsed) A.parse();
   if (t.dataset.pd != null && t.value) { const g = S.parsed[+t.dataset.pd]; g.d = t.value; g.id = boxId(g); paint(true); }
   if (t.dataset.a2) { const d = draft(cur()), v = t.value; t.blur(); if (t.dataset.a2 === 'mode') setDraft({ ...d, mode: v }); else if (v && posOf(d, v) !== 'P' && d.pos.P) place(v, 'P'); else setDraft({ ...d, sp: v }); }
