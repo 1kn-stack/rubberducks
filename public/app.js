@@ -8,14 +8,14 @@ const XY = { P: [50, 62], C: [50, 90], '1B': [85, 61], '2B': [67, 42], '3B': [15
 // 게임원에서 쓰는 북마크 버튼. 보고 있는 화면의 박스스코어나 일정표 글만 담아 복사한다.
 const MARK = "javascript:(()=>{const k='rdbox',b=JSON.parse(localStorage.getItem(k)||'{}'),W=(document.querySelector('#subFrame')||{}).contentDocument||document,t=W.body.innerText,i=t.search(/^.*\\d\\d\\.\\d\\d\\s*\\(\\d\\d:\\d\\d\\).*\\n+\\s*Team\\s/m),D=/\\d+월\\s*\\d+일\\s*\\(.\\)\\s*\\d+:\\d\\d/;let id=new URLSearchParams(W.location.search).get('game_idx'),x='';if(i>=0){const e=t.indexOf('등록된 사진',i);x=t.slice(i,e<0?undefined:e);id=id||x.slice(0,60)}else{const w=W.createTreeWalker(W.body,4),n=[];let c;while(c=w.nextNode()){const s=c.data.replace(/\\s+/g,' ').trim(),p=c.parentElement;if(s&&p.getClientRects().length&&!/SCRIPT|STYLE/.test(p.tagName))n.push(s)}for(let j=0;j<n.length-1;j++)if(/^\\d+월\\s*\\d+일$/.test(n[j])&&/^\\(.\\)\\s*\\d/.test(n[j+1]))n.splice(j,2,n[j]+n[j+1]);const f=n.findIndex(s=>D.test(s)),l=n.length-1-[...n].reverse().findIndex(s=>D.test(s));if(f>=0){x=n.slice(f,l+14).join('\\n');let h=7;for(const c of x)h=(h*31+c.charCodeAt(0))>>>0;id='s'+h}}if(!x)return alert('게임원 박스스코어나 일정표 화면에서 눌러 주세요.');const cnt=()=>{const a=Object.keys(b),s=a.filter(q=>q[0]=='s').length;return[a.length-s&&'박스스코어 '+(a.length-s)+'경기',s&&'일정표 '+s+'쪽'].filter(Boolean).join(', ')};if(b[id]&&confirm('이미 담은 화면이에요. 담아둔 '+cnt()+'을 모두 비울까요? (취소하면 다시 복사만 해요)')){localStorage.removeItem(k);return}b[id]=x;localStorage.setItem(k,JSON.stringify(b));const a=document.createElement('textarea');a.value=Object.values(b).join('\\n\\n');document.body.append(a);a.select();const ok=document.execCommand('copy');a.remove();const d=document.createElement('div');d.textContent=cnt()+' 담음'+(ok?', 복사 완료':', 복사 실패. 한 번 더 눌러 주세요');d.style.cssText='position:fixed;z-index:99999;top:20px;left:20px;background:rgb(255,212,0);color:black;font:bold 20px sans-serif;padding:14px 22px;border-radius:12px';document.body.append(d);setTimeout(()=>d.remove(),2500)})()";
 const VT = { yes: '참석', no: '불참', maybe: '미정' };
-const TABS = { team: [['game', '일정/투표'], ['rec', '기록'], ['opp', '상대기록'], ['cal', '전체 일정']], staff: [['game', '경기'], ['collect', '취합'], ['line', '라인업'], ['rec', '기록'], ['opp', '상대기록'], ['man', '선수단'], ['money', '총무'], ['cal', '전체 일정']], money: [['game', '경기'], ['collect', '취합'], ['rec', '기록'], ['opp', '상대기록'], ['man', '선수단'], ['money', '총무'], ['cal', '전체 일정']] };
+const TABS = { team: [['game', '일정/투표'], ['rec', '기록'], ['opp', '상대기록'], ['due', '회비'], ['cal', '전체 일정']], staff: [['game', '경기'], ['collect', '취합'], ['line', '라인업'], ['rec', '기록'], ['opp', '상대기록'], ['man', '선수단'], ['money', '총무'], ['cal', '전체 일정']], money: [['game', '경기'], ['collect', '취합'], ['rec', '기록'], ['opp', '상대기록'], ['man', '선수단'], ['money', '총무'], ['cal', '전체 일정']] };
 const D = { players: {}, staff: {}, games: {}, votes: {}, lineups: {}, drafts: {}, box: {}, base: {}, scout: {}, dues: {}, ledger: {}, uniform: {}, members: {} };
 // 로그인한 사람. role: out(로그인 전) new(이름 적기 전) wait(승인 전) team money head
 const ME = { uid: null, nick: '', role: 'out', p: '', name: '', wait: {} };
 const ROLE = { team: '팀원', money: '총무', head: '감독' }, isHead = () => ME.role === 'head', isStaff = () => isHead() || ME.role === 'money', tabsOf = v => TABS[v === 'staff' && !isHead() ? 'money' : v];
 // 역할마다 읽을 수 있는 자료. firestore.rules와 같아야 한다
-const OPEN = ['games'], TEAM = [...OPEN, 'players', 'votes', 'lineups', 'box', 'base', 'scout'], MONEY = [...TEAM, 'staff', 'dues', 'ledger', 'uniform', 'members'], CAN = { out: OPEN, new: OPEN, wait: OPEN, team: TEAM, money: MONEY, head: [...MONEY, 'drafts'] };
-const S = { view: 'staff', tab: 'game', gid: null, me: '', f: {}, sel: null, so: { bat: ['ops', -1], pit: ['outs', -1], rank: ['rk', 1] }, tm: '', rs: 'a', opp: '', bp: '', div: '', ry: '', rl: '', oy: '', ol: '', ed: '', form: '', parsed: null, arm: '', vp: null, seg: { opp: 'sum', rec: 'rank', tm: 'team', game: '1', team: '1', col: '1', money: '1', line: '1' }, cs: 'a', ps: 'a', low: false };
+const OPEN = ['games'], TEAM = [...OPEN, 'players', 'votes', 'lineups', 'box', 'base', 'scout', 'dues', 'ledger'], MONEY = [...TEAM, 'staff', 'uniform', 'members'], CAN = { out: OPEN, new: OPEN, wait: OPEN, team: TEAM, money: MONEY, head: [...MONEY, 'drafts'] };
+const S = { view: 'staff', tab: 'game', gid: null, me: '', f: {}, sel: null, so: { bat: ['ops', -1], pit: ['outs', -1], rank: ['rk', 1] }, tm: '', rs: 'a', opp: '', bp: '', div: '', ry: '', rl: '', oy: '', ol: '', ed: '', form: '', parsed: null, arm: '', vp: null, seg: { opp: 'sum', rec: 'rank', tm: 'team', game: '1', team: '1', col: '1', money: '1', line: '1', due: '1' }, cs: 'a', ps: 'a', low: false };
 let db = null, loaded = false;
 
 /* ---------- 화면 문자열: 값은 항상 이스케이프 ---------- */
@@ -497,9 +497,29 @@ function vCollect() {
 }
 
 /* ---------- 총무 ---------- */
+const cash = () => { const led = list('ledger').sort((a, b) => b.d.localeCompare(a.d)), f = t => sum(led.filter(x => x.t === t), x => x.amt); return { led, dt: sum(list('dues'), d => d.amount * Object.values(d.paid || {}).filter(x => x === 'y').length), inn: f('in'), out: f('out') }; };
+// 팀원이 보는 회비 화면. 보기만 하고, 금액이 정해진 달만 보여 준다
+function vDues() {
+  if (deny.dues || deny.ledger) return h`<div class="emp0">회비 화면을 준비하고 있어요. 운영진이 열면 여기서 볼 수 있어요.</div>`;
+  const { dt, led, inn, out } = cash(), M = list('dues').filter(d => d.amount > 0).sort((a, b) => b.id.localeCompare(a.id)); if (!M.length && !led.length) return h`<div class="emp0">아직 정리한 회비 내역이 없어요.</div>`;
+  const du = M.find(d => d.id === S.dm) || M.find(d => d.id <= ym0()) || M[M.length - 1], ml = k => `${k.slice(0, 4)}년 ${+k.slice(5)}월`, c = { y: [], n: [], x: [], z: [] };
+  if (du) players().forEach(p => { const v = du.paid?.[p.id]; c[v || (resting(p, du.id) ? 'z' : 'n')].push(p); });
+  const got = du ? Object.values(du.paid || {}).filter(x => x === 'y').length : 0, my = du && Object.keys(c).find(k => c[k].some(p => p.id === ME.p)), T = [['y', '납부'], ['n', '미납'], ['x', '면제'], ['z', '휴면']];
+  // 출납부에는 달마다 걷힌 회비도 한 줄로 넣어 남은 돈과 맞아떨어지게 한다
+  const all = [...led.map(x => ({ d: x.d, t: x.t, amt: x.amt, n: x.c, m: x.m })), ...M.map(d => ({ d: d.id, t: 'in', n: `${+d.id.slice(5)}월 회비`, k: Object.values(d.paid || {}).filter(x => x === 'y').length, amt: d.amount })).filter(x => x.k).map(x => ({ ...x, amt: x.amt * x.k, m: `${x.k}명` }))].sort((a, b) => (b.d + '~').localeCompare(a.d + '~'));
+  const ys = [...new Set(all.map(x => x.d.slice(0, 4)))].sort().reverse(), y = ys.includes(S.dy) ? S.dy : ys[0], A1 = all.filter(x => x.d.slice(0, 4) === y), tot = t => sum(A1.filter(x => x.t === t), x => x.amt), by = {}; A1.filter(x => x.t === 'out').forEach(x => by[x.n] = (by[x.n] || 0) + x.amt);
+  return h`<div class="money" style="margin-bottom:14px"><p class="sub">남은 돈</p><b class="big">${won(dt + inn - out)}</b><p class="sub">회비 ${won(dt)} + 다른 수입 ${won(inn)} - 지출 ${won(out)}</p></div>
+  ${seg('due', [['1', '납부 현황'], ['2', '출납부']], 1)}<div class="g2 two" data-on="${S.seg.due}"><section class="stk p1">${du ? h`<div class="row sp"><h2 class="grow">납부 현황</h2><select id="dm" class="fit" data-go="dm" aria-label="달">${M.map(d => h`<option value="${d.id}" ${d.id === du.id ? 'selected' : ''}>${ml(d.id)}</option>`)}</select></div>
+    ${my && h`<div class="cardx"><p><b>${pn(ME.p)}</b> 님: ${{ y: '납부했어요', n: h`<b class="warn">아직 ${won(du.amount)}이 확인되지 않았어요</b>`, x: '이 달은 면제예요', z: '휴면이라 면제예요' }[my]}</p></div>`}
+    <div class="cnt">${T.map(([k, t]) => h`<div><b class="big">${c[k].length}</b>${t}</div>`)}</div><p>1인 ${won(du.amount)} · 걷힌 돈 <b>${won(got * du.amount)}</b> / 걷을 돈 ${won((got + c.n.length) * du.amount)}</p>
+    <div class="names">${[T[1], T[0], T[2], T[3]].map(([k, t]) => c[k].length > 0 && h`<p><b>${t}</b>${c[k].map(p => p.name).join(', ')}</p>`)}</div>` : h`<h2>납부 현황</h2><div class="emp0">아직 회비 금액이 정해진 달이 없어요.</div>`}</section>
+  <section class="stk p2"><div class="row sp"><h2 class="grow">출납부</h2>${ys.length > 0 && h`<select id="dy" class="fit" data-go="dy" aria-label="연도">${ys.map(k => h`<option value="${k}" ${k === y ? 'selected' : ''}>${k}년</option>`)}</select>`}</div>
+    ${A1.length ? h`<p>${y}년 수입 <b>${won(tot('in'))}</b> · 지출 <b>${won(tot('out'))}</b></p>${Object.keys(by).length > 0 && h`<p class="sub">지출 항목: ${Object.entries(by).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} ${won(v)}`).join(' · ')}</p>`}<div class="cal past">${A1.map(x => h`<div><span class="cal-d"><b>${x.d.length > 7 ? md(x.d) : +x.d.slice(5) + '월'}</b></span><span class="cal-m"><b>${x.n}</b>${x.m && h`<small>${x.m}</small>`}</span><span class="cal-s"><b class="${x.t === 'in' ? 'good' : ''}">${x.t === 'in' ? '+' : '-'}${won(x.amt)}</b></span></div>`)}</div>` : h`<div class="emp0">아직 적은 내역이 없어요.</div>`}</section></div>`;
+}
+
 function vMoney() {
   const ym = S.f.ym || today().slice(0, 7), du = D.dues[ym] || { amount: 0, paid: {} }, P = restLast(players(), ym), paid = P.filter(p => du.paid?.[p.id] === 'y'), fr = P.filter(p => du.paid?.[p.id] === 'x'), zz = P.filter(p => !du.paid?.[p.id] && resting(p, ym)), owe = P.filter(p => !du.paid?.[p.id] && !resting(p, ym));
-  const dt = sum(list('dues'), d => d.amount * Object.values(d.paid || {}).filter(x => x === 'y').length), led = list('ledger').sort((a, b) => b.d.localeCompare(a.d)), inn = sum(led.filter(x => x.t === 'in'), x => x.amt), out = sum(led.filter(x => x.t === 'out'), x => x.amt);
+  const { dt, led, inn, out } = cash();
   const g = cur(), gy = g ? going(g.id).length : 0, c = +S.f.cost || 0, each = gy ? Math.ceil(c / gy / 100) * 100 : 0;
   return h`${seg('money', [['1', '회비'], ['2', '장부·경기비']], 1)}<div class="g2 two" data-on="${S.seg.money}"><div class="stk p1"><div class="money"><p class="sub">남은 돈</p><b class="big">${won(dt + inn - out)}</b><p class="sub">회비 ${won(dt)} + 다른 수입 ${won(inn)} - 지출 ${won(out)}</p></div>
   <h2>월 회비</h2><div class="f2"><label>달<input type="month" id="ym" data-f="ym" value="${ym}"></label><label>1인 금액<div class="row" style="flex-wrap:nowrap"><input type="number" inputmode="numeric" id="due" data-f="due" value="${S.f.due ?? (du.amount || '')}" placeholder="예: 30000"><button data-a="due" data-v="${ym}">저장</button></div></label></div>
@@ -507,7 +527,7 @@ function vMoney() {
   <div class="dues">${P.map(p => { const v = du.paid?.[p.id], z = !v && resting(p, ym); return h`<button class="${v || (z ? 'zz' : '')}" data-a="paid" data-v="${p.id}" data-p="${ym}">${p.name}<small>${v === 'y' ? '납부' : v === 'x' ? '면제' : z ? '휴면' : '미납'}${!z && D.staff[p.id]?.stu ? ' · 학생' : ''}</small></button>`; })}</div><p class="sub">누를 때마다 미납, 납부, 면제 순으로 바뀌어요. 휴면 회원은 자동으로 면제돼요. 휴면과 학생은 선수단 → 회원 구분에서 정해요.</p><button data-a="msg" data-v="due" ${owe.length && du.amount ? '' : 'disabled'}>미납 안내 문구</button></div>
   <div class="stk p2"><h2>수입·지출 적기</h2><div class="f2"><label>날짜<input type="date" id="l_d" data-f="l_d" value="${S.f.l_d ?? today()}"></label><label>구분<select id="l_t" data-f="l_t">${[['out', '지출'], ['in', '수입']].map(([k, t]) => h`<option value="${k}" ${(S.f.l_t || 'out') === k ? 'selected' : ''}>${t}</option>`)}</select></label><label>항목<select id="l_c" data-f="l_c">${['리그비', '구장비', '심판비', '용병비', '장비', '회식', '이월금', '기타'].map(k => h`<option ${(S.f.l_c || '리그비') === k ? 'selected' : ''}>${k}</option>`)}</select></label><label>금액<input type="number" inputmode="numeric" id="l_a" data-f="l_a" value="${S.f.l_a ?? ''}"></label><label class="full">내용<input id="l_m" data-f="l_m" value="${S.f.l_m ?? ''}"></label></div><button class="pri" data-a="ladd">장부에 추가</button>
   ${g && h`<div class="cardx"><h3>경기비 나누기</h3><p class="sub">${md(g.d)} ${g.opp}전 참석 ${gy}명 기준. 경기 탭에서 고른 경기를 따라가요.</p><label>총 비용<input type="number" inputmode="numeric" id="cost" data-f="cost" value="${S.f.cost ?? ''}"></label><div class="row sp"><b>${c && gy ? `1인 ${won(each)}` : ''}</b><button data-a="msg" data-v="split">나눠서 안내 문구</button></div></div>`}
-  <h2>장부</h2>${led.length ? h`<div class="chk">${led.map(x => h`<div><span><b>${x.t === 'in' ? '+' : '-'}${won(x.amt)}</b><small>${md(x.d)} ${x.c}${x.m ? ' · ' + x.m : ''}</small></span><button data-a="ldel" data-v="${x.id}">${S.arm === x.id ? '한 번 더' : '삭제'}</button></div>`)}</div>` : h`<div class="emp0">아직 적은 내역이 없어요. 현재 잔액은 수입의 이월금으로 먼저 넣어 주세요.</div>`}</div></div>`;
+  <h2>장부</h2><p class="sub">팀원도 회비 메뉴에서 납부 현황과 장부를 볼 수 있어요. 내용 칸에 적은 글도 그대로 보여요.</p>${led.length ? h`<div class="chk">${led.map(x => h`<div><span><b>${x.t === 'in' ? '+' : '-'}${won(x.amt)}</b><small>${md(x.d)} ${x.c}${x.m ? ' · ' + x.m : ''}</small></span><button data-a="ldel" data-v="${x.id}">${S.arm === x.id ? '한 번 더' : '삭제'}</button></div>`)}</div>` : h`<div class="emp0">아직 적은 내역이 없어요. 현재 잔액은 수입의 이월금으로 먼저 넣어 주세요.</div>`}</div></div>`;
 }
 
 /* ---------- 로그인 전, 이름 적기, 승인 전 ---------- */
@@ -563,13 +583,13 @@ function paint(now) {
   const nav = $('#tabs'), nh = val(tabs); nav.classList.toggle('many', tabs.length > 5); if (nav._h !== nh) { nav.innerHTML = nav._h = nh; }
   const a = document.activeElement, key = a && app.contains(a) ? a.id ? '#' + CSS.escape(a.id) : a.dataset.a ? `[data-a="${a.dataset.a}"][data-v="${CSS.escape(a.dataset.v || '')}"]${a.dataset.p ? `[data-p="${CSS.escape(a.dataset.p)}"]` : ''}` : '' : '', ss = a?.selectionStart;
   const sx = [...app.querySelectorAll('.scroll,.strip')].map(e => e.scrollLeft);
-  const v = { game: S.view === 'team' ? vTeamGame : vGame, collect: vCollect, line: vLine, rec: vRec, opp: vOpp, man: vMan, money: vMoney, cal: vCal }[S.tab];
+  const v = { game: S.view === 'team' ? vTeamGame : vGame, collect: vCollect, line: vLine, rec: vRec, opp: vOpp, man: vMan, money: vMoney, cal: vCal, due: vDues }[S.tab];
   app.innerHTML = val(inn ? v() : vDoor());
   app.querySelectorAll('.scroll,.strip').forEach((e, i) => e.scrollLeft = sx[i] || 0);
   if (key) { const e = app.querySelector(key); if (e) { e.focus({ preventScroll: true }); try { if (ss != null) e.setSelectionRange(ss, ss); } catch {} } }
   if (inn) try { localStorage.setItem('rd', JSON.stringify({ view: S.view })); } catch {}
 }
-const go = () => { S.sel = null; S.f = {}; S.form = ''; S.ed = ''; S.arm = ''; if (ME.role === 'team' && LATER.some(c => !subs[c] && !later(c))) connect(); };
+const go = () => { S.sel = null; S.f = {}; S.form = ''; S.ed = ''; S.arm = ''; if (ME.role === 'team' && Object.keys(LATER).some(c => !subs[c] && !later(c))) connect(); };
 const setHash = () => { const x = '#' + S.view + '-' + S.tab; if (location.hash !== x) location.hash = x; };
 const fromHash = () => { const m = location.hash.match(/^#(team|staff)-(\w+)$/); if (m && tabsOf(m[1]).some(t => t[0] === m[2]) && (m[1] !== S.view || m[2] !== S.tab)) { S.view = m[1]; S.tab = m[2]; go(); paint(true); } };
 
@@ -608,7 +628,7 @@ const A = {
   tab(v) { S.tab = v; S.vp = null; if (v === 'rec' && S.seg.rec === 'in') S.seg.rec = 'rank'; S.tm = ''; go(); setHash(); paint(true); scrollTo(0, 0); },
   paste() { A.tab('rec'); S.seg.rec = 'in'; paint(true); },
   ry(v) { S.ry = v; paint(true); }, rl(v) { S.rl = v; paint(true); }, rset(v) { [S.ry, S.rl] = v.split('|'); paint(true); }, oy(v) { S.oy = v; S.bp = ''; paint(true); }, ol(v) { S.ol = v; S.div = ''; S.bp = ''; paint(true); },
-  pick(v) { S.gid = v; go(); paint(true); }, calgo(v) { A.tab('game'); A.pick(v); scrollTo(0, 0); }, cy(v) { S.cy = v; paint(true); }, cm(v) { S.cm = v; paint(true); }, opp(v) { S.opp = v; S.bp = S.div = S.ol = S.oy = ''; go(); paint(true); }, bp(v) { S.bp = v; paint(true); }, div(v) { S.div = v; S.bp = ''; paint(true); }, sort(v, p) { const [c, d] = S.so[p]; S.so[p] = [v, c === v ? -d : v === 'rk' || v === 'name' ? 1 : -1]; paint(true); },
+  dm(v) { S.dm = v; paint(true); }, dy(v) { S.dy = v; paint(true); }, pick(v) { S.gid = v; go(); paint(true); }, calgo(v) { A.tab('game'); A.pick(v); scrollTo(0, 0); }, cy(v) { S.cy = v; paint(true); }, cm(v) { S.cm = v; paint(true); }, opp(v) { S.opp = v; S.bp = S.div = S.ol = S.oy = ''; go(); paint(true); }, bp(v) { S.bp = v; paint(true); }, div(v) { S.div = v; S.bp = ''; paint(true); }, sort(v, p) { const [c, d] = S.so[p]; S.so[p] = [v, c === v ? -d : v === 'rk' || v === 'name' ? 1 : -1]; paint(true); },
   tm(v) { S.tm = v; S.seg.tm = 'team'; paint(true); scrollTo(0, 0); }, tmo(v) { A.tab('opp'); A.opp(v); },
   form(v) { S.f = {}; S.form = v; paint(true); },
   vote(v, p) { if (!p) return; const g = cur(); if (S.view === 'team' && win(g).st !== 'on') { paint(true); return toast('지금은 투표 기간이 아니에요.'); } const id = g.id + '__' + p, o = D.votes[id]; save('votes/' + id, o?.v === v && S.view === 'staff' ? null : { g: g.id, p, v, m: o?.m || '', at: Date.now(), by: ME.uid }); },
@@ -750,17 +770,17 @@ document.addEventListener('toggle', e => { if (e.target.id === 'lg') S.lg = e.ta
 
 /* ---------- 시작 ---------- */
 const note = m => { $('#note').textContent = m || ''; $('#note').hidden = !m; };
-const subs = {}; let mine = null, wait = new Set(), slow = 0;
+const subs = {}, deny = {}; let mine = null, wait = new Set(), slow = 0;
 // 역할이 바뀌면 볼 수 있는 자료만 남기고 다시 연결한다
 // 팀원은 투표만 하러 여는 일이 많아, 문서가 수백 개인 기록은 기록이나 상대기록을 처음 열 때 읽는다. 전체 일정에는 일정표가 든 base만 있으면 된다 (Firebase 무료 한도는 하루 5만 번 읽기)
-const LATER = ['box', 'base', 'scout'], later = c => ME.role === 'team' && LATER.includes(c) && !subs[c] && !['rec', 'opp', ...(c === 'base' ? ['cal'] : [])].includes(S.tab);
+const LATER = { box: ['rec', 'opp'], base: ['rec', 'opp', 'cal'], scout: ['rec', 'opp'], dues: ['due'], ledger: ['due'] }, later = c => ME.role === 'team' && !!LATER[c] && !subs[c] && !LATER[c].includes(S.tab);
 function connect() {
   const want = CAN[ME.role].filter(c => !later(c));
   Object.keys(subs).forEach(c => { if (!want.includes(c)) { subs[c](); delete subs[c]; D[c] = {}; stale(); } });
   const add = want.filter(c => !subs[c]); wait = new Set([...wait].filter(c => want.includes(c)).concat(add)); clearTimeout(slow);
   if (wait.size) { loaded = false; slow = setTimeout(() => note('자료를 불러오는 데 오래 걸리고 있어요. 연결을 확인해 주세요.'), 10000); }
   const got = c => { if (!subs[c]) return; wait.delete(c); if (!wait.size && !loaded) { clearTimeout(slow); loaded = true; if (/오래 걸리/.test($('#note').textContent)) note(''); } };
-  add.forEach(c => { subs[c] = () => {}; const off = db.watch(c, (docs, cached) => { D[c] = docs; stale(); if (!cached || Object.keys(docs).length) got(c); paint(); }, () => { got(c); note('일부 자료를 불러오지 못했어요. 새로 열어 주세요.'); paint(); }); if (subs[c]) subs[c] = off; });
+  add.forEach(c => { subs[c] = () => {}; const off = db.watch(c, (docs, cached) => { D[c] = docs; delete deny[c]; stale(); if (!cached || Object.keys(docs).length) got(c); paint(); }, () => { got(c); if (ME.role === 'team' && ['dues', 'ledger'].includes(c)) { deny[c] = 1; delete subs[c]; } else note('일부 자료를 불러오지 못했어요. 새로 열어 주세요.'); paint(); }); if (subs[c]) subs[c] = off; });
   if (!wait.size) loaded = true;
   paint(true);
 }

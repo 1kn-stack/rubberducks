@@ -1,7 +1,7 @@
 rules_version = '2';
 // 러버덕스 운영실 권한
 //   링크만 받은 사람: 경기 날짜, 시간, 구장
-//   팀원(team): 라인업, 기록, 상대 분석을 보고 내 참석만 고친다
+//   팀원(team): 라인업, 기록, 상대 분석, 회비와 장부를 보고 내 참석만 고친다
 //   총무(money): 라인업, 감독 메모, 권한만 빼고 모두 고친다. 라인업이 공개된 경기는 지울 수 없다
 //   감독(head): 모두 고친다
 service cloud.firestore {
@@ -56,8 +56,8 @@ service cloud.firestore {
     match /scout/{id}   { allow read: if joined(); allow write: if head(); }
 
     match /staff/{id}   { allow read, write: if staff(); }
-    match /dues/{id}    { allow read, write: if staff(); }
-    match /ledger/{id}  { allow read, write: if staff(); }
+    match /dues/{id}    { allow read: if joined(); allow write: if staff(); }
+    match /ledger/{id}  { allow read: if joined(); allow write: if staff(); }
     match /uniform/{id} { allow read, write: if staff(); }
     match /drafts/{id}  { allow read, write: if head(); }
   }
