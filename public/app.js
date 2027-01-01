@@ -17,7 +17,7 @@ const ROLE = { team: '팀원', money: '총무', head: '감독' }, isHead = () =>
 const okTab = (v, k) => k === 'ntf' || tabsOf(v).some(t => t[0] === k);
 // 역할마다 읽을 수 있는 자료. firestore.rules와 같아야 한다
 const OPEN = ['games'], TEAM = [...OPEN, 'players', 'votes', 'lineups', 'box', 'base', 'scout', 'dues', 'ledger', 'polls'], MONEY = [...TEAM, 'staff', 'uniform', 'members'], CAN = { out: OPEN, new: OPEN, wait: OPEN, team: TEAM, money: MONEY, head: [...MONEY, 'drafts'] };
-const S = { view: 'staff', tab: 'game', gid: null, me: '', f: {}, sel: null, so: { bat: ['ops', -1], pit: ['outs', -1], rank: ['rk', 1] }, tm: '', rs: 'a', opp: '', bp: '', div: '', ry: '', rl: '', oy: '', ol: '', ed: '', form: '', parsed: null, arm: '', vp: null, seg: { opp: 'sum', rec: 'rank', tm: 'team', game: '1', team: '1', col: '1', money: '1', line: '1', due: '1', man: '1', me: '1' }, cs: 'a', ps: 'a', low: false, open: {}, pv: '', pp: '', po: [] };
+const S = { view: 'staff', tab: 'game', gid: null, me: '', f: {}, sel: null, so: { bat: ['ops', -1], pit: ['outs', -1], rank: ['rk', 1] }, tm: '', rs: 'a', opp: '', bp: '', div: '', ry: '', rl: '', oy: '', ol: '', ed: '', form: '', parsed: null, arm: '', vp: null, seg: { opp: 'sum', rec: 'rank', tm: 'team', game: '1', team: '1', col: '1', money: '1', line: '1', due: '1', man: '1', me: '1', mk: 'b' }, cs: 'a', ps: 'a', low: false, open: {}, pv: '', pp: '', po: [] };
 let db = null, loaded = false;
 
 /* ---------- 화면 문자열: 값은 항상 이스케이프 ---------- */
@@ -574,14 +574,19 @@ function traits(W) {
   const text = [one ? `${n}개 중 ${c[one]}개가 ${SD[one][2]} 쪽이에요.` : `좌측 ${c.L}개, 가운데 ${c.C}개, 우측 ${c.R}개로 한쪽에 몰리지 않아요.`, opp && c[opp] < 2 && `${SD[opp][0]} 타구는 ${c[opp] ? '1개뿐이에요.' : '없었어요.'}`, z.length > 0 && (z.length > 1 ? `수비 위치로는 ${z.map(([t, x]) => `${t} ${x}개`).join(', ')}가 가장 많아요.` : `수비 위치로는 ${z[0][0]} 쪽이 ${z[0][1]}개로 가장 많아요.`), inn > 2 && `내야안타가 ${inn}개 있어요.`, ex.length > 0 && (kinds.length > 1 ? `장타가 ${ex.length}개(${kinds.map(([t, x]) => `${t} ${x}`).join(', ')}) 있어요.` : `${kinds[0][0]}${kinds[0][0] === '홈런' ? '이' : '가'} ${ex.length}개 있어요.`)].filter(Boolean).join(' ');
   return { tags, text };
 }
+// 타구가 간 곳을 야구장에 그린다. 상대 분석과 마이가 함께 쓴다
+function zmap(W) {
+  const n = W.length, pct = k => Math.round(W.filter(w => side(w) === k).length / n * 100), mx = Math.max(...ZN.map(z => W.filter(w => zone(w) === z[0]).length));
+  return h`<div class="field ro low">${grass}${ZN.map(([k, t, x, y]) => { const a = W.filter(w => zone(w) === k); return h`<div class="zn" style="left:${x}%;top:${y}%;--o:${a.length ? .35 + .65 * a.length / mx : 0}"><b class="big">${a.length}</b>${t}${a.length > 0 && h`<small>안타 ${a.filter(isHit).length}</small>`}</div>`; })}</div><div class="lcr">${[['L', '좌측'], ['C', '가운데'], ['R', '우측']].map(([k, t]) => h`<div style="flex:${Math.max(pct(k), 20)}"><b class="big">${pct(k)}%</b>${t}</div>`)}</div>`;
+}
 const tagRow = t => t.tags.map(([x, k]) => h`<span class="tag ${k}">${x}</span>`);
 function spray(T) {
   if (!T.bip.length) return '';
   const cnt = {}; T.bip.forEach(x => (cnt[x.n] ||= []).push(x.w));
-  const nm = Object.entries(cnt).sort((a, z) => z[1].length - a[1].length), who = cnt[S.bp] ? S.bp : '', W = who ? cnt[who] : T.bip.map(x => x.w), n = W.length, pct = k => Math.round(W.filter(w => side(w) === k).length / n * 100), mx = Math.max(...ZN.map(z => W.filter(w => zone(w) === z[0]).length));
+  const nm = Object.entries(cnt).sort((a, z) => z[1].length - a[1].length), who = cnt[S.bp] ? S.bp : '', W = who ? cnt[who] : T.bip.map(x => x.w), n = W.length;
   const many = nm.filter(x => x[1].length > 4);
   return h`<div class="g2 sp2"><div class="stk"><div class="bp" role="group" aria-label="타자 선택">${[['', T.bip.map(x => x.w)], ...nm.filter(x => x[1].length > 4)].map(([k, w]) => { const [d, ...more] = traits(w).tags, p = z => Math.round(w.filter(y => side(y) === z).length / w.length * 100); return h`<button data-a="bp" data-v="${k}" aria-pressed="${who === k}"><span class="nm">${k || '전체'}<small>${w.length}개</small></span><span class="tag ${d[1]}">${d[0]}</span><small>${k ? more.map(x => x[0]).join(' · ') : `좌 ${p('L')}% · 우 ${p('R')}%`}</small></button>`; })}</div>${nm.some(x => x[1].length < 5) && h`<div class="bps" role="group" aria-label="표본이 적은 타자"><span class="sub">표본 적음</span>${nm.filter(x => x[1].length < 5).map(([k, w]) => h`<button data-a="bp" data-v="${k}" aria-pressed="${who === k}">${k}<small>${w.length}</small></button>`)}</div>`}</div>
-  <div class="stk"><div class="field ro low">${grass}${ZN.map(([k, t, x, y]) => { const a = W.filter(w => zone(w) === k); return h`<div class="zn" style="left:${x}%;top:${y}%;--o:${a.length ? .35 + .65 * a.length / mx : 0}"><b class="big">${a.length}</b>${t}${a.length > 0 && h`<small>안타 ${a.filter(isHit).length}</small>`}</div>`; })}</div><div class="lcr">${[['L', '좌측'], ['C', '가운데'], ['R', '우측']].map(([k, t]) => h`<div style="flex:${Math.max(pct(k), 20)}"><b class="big">${pct(k)}%</b>${t}</div>`)}</div>
+  <div class="stk">${zmap(W)}
   <div class="tr">${who ? h`<p><b>${who}</b>${n > 4 && tagRow(traits(W))}</p>` : ''}${who && n > 4 && h`<p>${traits(W).text}</p>`}<p class="sub">${who || '팀 전체'} ${n}개 중 안타 ${W.filter(isHit).length}개, 땅볼·내야안타 ${W.filter(isGr).length}개, 뜬공·직선타 ${W.filter(isFl).length}개, 상대 실책 ${W.filter(w => /실$/.test(w)).length}개${n < 10 ? '. 10개 미만이라 참고만 하세요.' : '.'}</p></div></div></div>
   ${many.length > 0 && h`<details><summary class="sub">타자별 설명 모두 보기</summary><div class="trs">${many.map(([k, w]) => { const t = traits(w); return h`<div class="tr"><p><b>${k}</b>${tagRow(t)}</p><p>${t.text}</p></div>`; })}</div></details>`}
   <details><summary class="sub">배지 기준과 읽는 법</summary><p class="sub">타구 절반 이상이 한 방향이면 좌측·가운데·우측, 아니면 스프레이예요. 땅볼은 땅볼과 내야안타가 절반 이상, 외야는 외야로 간 타구가 65% 이상, 내야안타와 장타는 각각 3개 이상일 때 붙어요. 점선 배지는 타구가 5~9개라 참고만 하세요. 좌측과 우측은 포수가 보는 방향이에요. 기록지에 적힌 수비 위치 기준이라 정확한 낙구 지점은 아니고, 좌타·우타는 기록에 없어요. 삼진과 사사구는 빠지고, 박스스코어를 넣은 경기만 계산해요.</p></details>`;
@@ -642,7 +647,7 @@ const spots = y => keep('spots|' + y, () => { const m = {}; list('box').forEach(
 const spotOf = (y, t, n) => Object.entries(spots(y)[norm(t) + '|' + n] || {}).sort((a, b) => b[1] - a[1]);
 const grpOf = a => { const c = {}; a.forEach(([k, n]) => GRP[k] && (c[GRP[k]] = (c[GRP[k]] || 0) + n)); return Object.entries(c).sort((x, z) => z[1] - x[1])[0]?.[0] || ''; };
 // 같은 조 팀들의 그 해 타자. 두 리그에 함께 있는 팀은 한 번만 센다
-const pool = y => keep('pool|' + y, () => { const ts = []; peers().filter(p => p.season === y).forEach(p => p.teams.forEach(t => ts.some(z => same(z, t)) || ts.push(t))); return { n: ts.length, a: ts.flatMap(t => team(t, { ys: [y] }).bat.map(r => ({ ...r, tm: t }))) }; });
+const pool = (y, k = 'bat') => keep('pool|' + k + y, () => { const ts = []; peers().filter(p => p.season === y).forEach(p => p.teams.forEach(t => ts.some(z => same(z, t)) || ts.push(t))); return { n: ts.length, a: ts.flatMap(t => team(t, { ys: [y] })[k].map(r => ({ ...r, tm: t }))) }; });
 const eun = s => { const c = s.charCodeAt(s.length - 1) - 44032; return s + (c >= 0 && c % 28 ? '은' : '는'); }, wa = s => { const c = s.charCodeAt(s.length - 1) - 44032; return s + (c >= 0 && c % 28 ? '과' : '와'); };
 // 운영진이 직접 넣은 KBO 기록이 있으면 그것을, 없으면 앱에 들어 있는 기록을 쓴다
 // 선수 사진은 앱에 넣지 않고 선수 페이지로만 잇는다. 번호는 KBO와 네이버가 같다
@@ -656,38 +661,74 @@ const radar = (ax, me, he) => {
   ${ax.map((x, i) => h`<text x="${tx[i][0]}" y="${tx[i][1]}" text-anchor="${tx[i][2]}"><tspan class="n">${x.s}</tspan><tspan x="${tx[i][0]}" dy="17"><tspan class="m">${x.me}%</tspan> · ${x.he}%</tspan></text>`)}</svg></figure>`;
 };
 const kbo = () => D.base.kbo?.rows ? D.base.kbo : window.KBO;
+// 우리 팀 선수 한 명의 경기별 기록. 한 경기에 두 번 나온 것은 합친다. b: 타자 기록, p: 투수 기록
+const mylog = n => keep('mylog|' + n, () => {
+  const add = a => a.length ? a.reduce((o, r) => { for (const k in r) if (typeof r[k] === 'number') o[k] = (o[k] || 0) + r[k]; o.dec ||= r.dec; return o; }, {}) : null;
+  const lost = keep('lost', () => sched().filter(y => /^(몰수|기권)/.test(y.st)));
+  return list('box').filter(x => !x.forfeit && x.teams.some(t => same(t.name, US)) && !lost.some(y => y.d === x.d && pair(y, x.teams[0].name, x.teams[1].name))).sort((a, b) => (a.d + a.t).localeCompare(b.d + b.t)).map(x => {
+    const i = x.teams.findIndex(t => same(t.name, US)), m = x.teams[i], o = x.teams[1 - i], of = (s, k) => add(rows(s, k).filter(r => r.name === n));
+    return { d: x.d, y: yr(x.d, x.div), opp: o.name, us: m.r, them: o.r, r: m.r > o.r ? '승' : m.r < o.r ? '패' : '무', b: of(m.bat, XB), p: of(m.pit, XP) };
+  });
+});
+// 경기별 막대. 한 줄이 한 경기이고, 진한 칸과 옅은 칸을 쌓는다
+function bars(G, hi, lo, unit, say) {
+  const mx = Math.max(1, ...G.map(x => hi(x) + lo(x))), u = Math.min(unit, 88 / mx);
+  return h`<div class="gbar" role="img" aria-label="${G.map(say).join(', ')}">${G.map((x, i) => { const m = +x.d.slice(5, 7), new1 = !i || +G[i - 1].d.slice(5, 7) !== m; return h`<div><span>${hi(x) || ''}</span><i class="pale" style="height:${(lo(x) * u).toFixed(1)}px"></i><i style="height:${(hi(x) * u).toFixed(1)}px"></i><small>${new1 ? m + (i ? '' : '월') : ''}</small></div>`; })}</div>`;
+}
+// 경기별 기록: 막대, 최근 흐름, 최고의 경기, 지난해와 비교, 경기 목록
+function myGames(name, pit, T2) {
+  const k = pit ? 'p' : 'b', all = mylog(name).filter(x => x[k]), ys = [...new Set(all.map(x => x.y))].sort().reverse(), y = ys.includes(S.mly) ? S.mly : ys[0], G = all.filter(x => x.y === y); if (!G.length) return '';
+  const tot = a => a.reduce((o, x) => { for (const c in x[k]) if (typeof x[k][c] === 'number') o[c] = (o[c] || 0) + x[k][c]; return o; }, {}), bb = r => r.BB + r.HBP, tb = r => r.H + r.D + 2 * r.T + 3 * r.HR;
+  const val = r => pit ? r.outs ? r.ER * 21 / r.outs : Infinity : r.H / r.AB, show = v => pit ? isFinite(v) ? v.toFixed(2) : '-' : f3(v), nm = pit ? '방어율' : '타율';
+  const say = r => pit ? `${ip(r.outs)}이닝 ${r.ER}자책` : r.PA ? `${r.AB}타수 ${r.H}안타` : '타석 없음', more = r => (pit ? [[r.K, '삼진'], [r.H, '피안타'], [bb(r), '사사구'], [r.dec === '승', '승리투수'], [r.dec === '패', '패전']] : [[r.HR, '홈런'], [r.T, '3루타'], [r.D, '2루타'], [r.RBI, '타점'], [r.R, '득점'], [r.SB, '도루'], [bb(r), '사사구']]).filter(x => x[0]).map(([v, s]) => v === true ? s : `${s} ${v}`).join(' · ');
+  // 최고의 경기를 고르는 점수. 타자는 루타와 사사구에 타점·득점·도루를 절반씩, 투수는 아웃과 삼진에서 내보낸 주자와 자책점을 뺀다
+  const pt = r => pit ? r.outs + r.K - r.H - bb(r) - 2 * r.ER : tb(r) + bb(r) + (r.RBI + r.R + r.SB) / 2, best = G.reduce((a, x) => pt(x[k]) >= pt(a[k]) ? x : a), n = pit ? 3 : 5, last = G.length >= n + 2 && tot(G.slice(-n)), S0 = tot(G), d = last && (val(last) - val(S0)) * (pit ? -1 : 1), step = pit ? 1 : .05;
+  const row = x => h`<div><span class="cal-d"><b>${md(x.d)}</b><small>${dow(x.d)}</small></span><span class="cal-m"><b>${x.opp}</b><small>${more(x[k]) || (pit || !x[k].PA ? '' : '출루 없음')}</small></span><span class="cal-s"><b>${say(x[k])}</b><small>${x.r} ${x.us}:${x.them}</small></span></div>`, L = G.slice().reverse(), prev = ys[ys.indexOf(y) + 1], A = prev && tot(all.filter(x => x.y === prev)), ok = r => pit ? r.outs >= My.PIT.min : r.PA >= My.BAT.min;
+  const f1 = v => v.toFixed(1), CMP = pit ? [['방어율', val, v => v.toFixed(2), 1], ['7이닝당 삼진', r => r.K * 21 / r.outs, f1], ['7이닝당 사사구', r => bb(r) * 21 / r.outs, f1, 1], ['피안타율', r => r.H / (r.AB || r.BF - bb(r)), f3, 1]] : [['타율', val, f3], ['출루율', r => (r.H + bb(r)) / r.PA, f3], ['장타율', r => tb(r) / r.AB, f3], ['삼진 비율', r => r.K / r.PA, pc, 1]];
+  return h`<div class="row sp"><h2 class="grow">${pit ? '등판별 기록' : '경기별 기록'}</h2>${ys.length > 1 && h`<select id="mly" class="fit" data-go="mly" aria-label="연도">${ys.map(v => h`<option value="${v}" ${v === y ? 'selected' : ''}>${v}년</option>`)}</select>`}</div>
+  ${pit ? bars(G, x => x[k].K, x => Math.max(0, x[k].outs - x[k].K), 6, x => `${md(x.d)} ${say(x[k])} 삼진 ${x[k].K}`) : bars(G, x => x[k].H, x => bb(x[k]), 16, x => `${md(x.d)} 안타 ${x[k].H} 사사구 ${bb(x[k])}`)}
+  <p class="sub gleg"><i></i>${pit ? '삼진' : '안타'} <i class="pale"></i>${pit ? '그 밖의 아웃' : '볼넷·사구'} <span>숫자는 ${pit ? '삼진' : '안타'}, 아래는 월</span></p>
+  <div class="mybx">${last && h`<div><small>최근 ${n}경기 ${nm}</small><b class="big">${show(val(last))}</b><small>${y}년 ${show(val(S0))}${d >= step ? ', 좋아지는 중' : ''}</small></div>`}<div><small>최고의 경기</small><b>${md(best.d)} ${best.opp}전</b><small>${[say(best[k]), more(best[k]).split(' · ').slice(0, 2).join(' · ')].filter(Boolean).join(' · ')}</small></div></div>
+  ${A && ok(A) && ok(S0) && h`<table class="myt yr"><thead><tr><th class="name">지난해와 비교</th><th>${prev}년</th><th>${y}년</th></tr></thead><tbody>${CMP.map(([s, f, show, low]) => { const a = show(f(A)), b = show(f(S0)), up = a !== b && (low ? f(S0) < f(A) : f(S0) > f(A)); return h`<tr><td class="name">${s}</td><td>${a}</td><td>${up ? h`<small class="good">나아짐</small> <b>${b}</b>` : b}</td></tr>`; })}</tbody></table>`}
+  <div class="cal past">${L.slice(0, 5).map(row)}</div>${L.length > 5 && fold('mlg', `이전 경기 ${L.length - 5}개 더 보기`, h`<div class="cal past">${L.slice(5).map(row)}</div>`)}`;
+}
 function vMe() {
   const bat = y => team(US, { ys: [y] }).bat, mates = players().filter(p => team(US).bat.some(r => r.name === p.name)), pid = isStaff() && D.players[S.mp] ? S.mp : D.players[ME.p] ? ME.p : isStaff() ? (mates.find(p => p.name === ME.name) || mates[0])?.id : '', p = D.players[pid];
   // 다른 선수의 마이 페이지는 운영진만 본다
   const pick = isStaff() && mates.length > 1 && h`<select class="pk" id="mp" data-go="mp" aria-label="선수 선택">${mates.map(x => h`<option value="${x.id}" ${x.id === pid ? 'selected' : ''}>${x.name}${x.id === ME.p ? ' (나)' : ''}</option>`)}</select>`;
   if (!p) return h`<div class="emp0">선수단과 연결되지 않았어요. 운영진에게 이름 연결을 부탁해 주세요.</div>`;
-  const ys = team(US).ys.filter(y => bat(y).some(r => r.name === p.name)), y = ys.find(k => bat(k).find(r => r.name === p.name).PA >= My.MIN) || ys[0], r = y && bat(y).find(x => x.name === p.name);
+  const all = team(US).ys, arm1 = y => team(US, { ys: [y] }).pit, has = (f, y) => f(y).find(r => r.name === p.name), yp = all.filter(y => has(arm1, y)), pit = yp.length > 0 && (S.seg.mk === 'p' || !all.some(y => has(bat, y)));
+  // 볼 해: 견줄 만큼 뛴 가장 최근 해, 없으면 마지막으로 뛴 해. 투수는 견줄 같은 조 기록이 있는 해만 따진다
+  const C = pit ? My.PIT : My.BAT, src = pit ? arm1 : bat, ys = all.filter(y => has(src, y)), y = ys.find(k => C.ok(has(src, k)) && (!pit || pool(k, 'pit').n)) || ys[0], r = y && has(src, y);
   const g = games().find(x => x.d >= today() && !x.ex), v = g && vote(g.id, pid), w = g && win(g), W = owes(D.dues, [{ id: pid, ...p }])[0], mine = pid === ME.p;
   const go = mine && h`<div class="mygo">${g && h`<button data-a="tab" data-v="game"><small>${md(g.d)}(${dow(g.d)}) ${g.opp}전</small><b>${v ? VT[v.v] : w.st === 'pre' ? '투표 전' : '답 없음'}</b></button>`}${!deny.dues && h`<button data-a="tab" data-v="due"><small>내 회비</small><b class="${W ? 'warn' : ''}">${W ? won(W.amt) + ' 남음' : '밀린 돈 없음'}</b></button>`}</div>`;
-  const at = y ? spotOf(y, US, p.name) : [], gk = grpOf(at) || grpOf((p.pos || []).map(k => [k, 1])), head = h`${pick}<div class="myhd"><div><h2>${p.name}<span class="big">${p.no}</span></h2><p class="sub">${r ? `${y}년 ${r.G}경기 ${r.PA}타석` : '아직 기록이 없어요'}</p></div>${r && h`<div class="myk"><span><b class="big">${f3(r.avg)}</b>타율</span><span><b class="big">${r.HR}</b>홈런</span><span><b class="big">${r.RBI}</b>타점</span></div>`}</div>${go}`;
-  const where = at.length > 0 && h`<h2>뛴 자리</h2><div class="myps">${at.map(([k, n]) => h`<div><span>${KP[k]}</span><i style="width:${Math.round(n / at[0][1] * 100)}%"></i><b>${n}경기</b></div>`)}</div>`;
+  const top3 = r && (pit ? [[isFinite(r.era) ? r.era.toFixed(2) : '-', '방어율'], [ip(r.outs), '이닝'], [r.K, '삼진']] : [[f3(r.avg), '타율'], [r.HR, '홈런'], [r.RBI, '타점']]);
+  const at = y ? spotOf(y, US, p.name) : [], gk = grpOf(at) || grpOf((p.pos || []).map(k => [k, 1])), head = h`${pick}<div class="myhd"><div><h2>${p.name}<span class="big">${p.no}</span></h2><p class="sub">${r ? `${y}년 ${r.G}경기 ${pit ? `${r.W}승 ${r.L}패` : `${r.PA}타석`}` : '아직 기록이 없어요'}</p></div>${r && h`<div class="myk">${top3.map(([a, b]) => h`<span><b class="big">${a}</b>${b}</span>`)}</div>`}</div>${go}${yp.length > 0 && seg('mk', [['b', '타자'], ['p', '투수']])}`;
   if (!r) return h`<div class="stk my">${head}</div>`;
-  const P = pool(y);
-  if (r.PA < My.MIN || P.a.filter(x => x.PA >= My.MIN).length < 20) return h`<div class="stk my">${head}<div class="emp0">${r.PA < My.MIN ? `${My.MIN}타석부터 팀, 리그, KBO 선수와 견줘 드려요. 지금은 ${r.PA}타석이에요.` : '이 해에는 견줄 같은 조 기록이 아직 부족해요.'}</div>${where}</div>`;
-  const X = My.standing(r, bat(y), P.a), R = X.rows, hi = R.filter(x => x.top <= 33).sort((a, b) => a.top - b.top), lo = R.filter(x => x.top >= 67).sort((a, b) => b.top - a.top), nm = a => a.slice(0, 2).map(x => x.s).join(', ');
-  const peersAt = gk ? P.a.filter(x => x.PA >= My.MIN && grpOf(spotOf(y, x.tm, x.name)) === gk) : [], best = peersAt.length >= 8 && Math.max(1, Math.round((1 + peersAt.filter(x => My.ops(x) > My.ops(r) + 1e-9).length) / peersAt.length * 100));
-  const fmt = x => x.k === 'sb' ? `${r.SB}개` : x.k === 'bb' ? pc(x.v) : x.k === 'kk' ? pc(x.v) : f3(x.v), KB = kbo(), K = KB && My.similar(r, P.a, KB, gk), b = K?.best, line = q => `타율 ${f3(q.avg)} · 홈런 ${q.HR} · 도루 ${q.SB}`;
-  // 공격 전체가 리그 중간보다 아래면 가장 잘하는 항목을 앞에 세운다
-  const lead = X.all.top > 50 && hi[0], rest = hi.filter(x => x !== lead);
-  return h`<div class="stk my">${head}<section class="mysay">${lead ? h`<p>가장 큰 강점</p><b>${lead.s} 팀 ${lead.rank}위, 리그 상위 ${lead.top}%</b>` : h`<p>공격 (OPS ${f3(X.all.v)})</p><b>팀 ${X.all.rank}위, 리그 상위 ${X.all.top}%</b>`}<p>${[rest.length && `${lead ? '또 다른 ' : ''}강점 ${nm(rest)}`, lo.length ? `아쉬운 점 ${nm(lo)}` : '뒤처지는 항목 없음', lead && `공격 전체 팀 ${X.all.rank}위`].filter(Boolean).join(' · ')}</p>${b && h`<button data-a="seg" data-v="2" data-p="me"><span>닮은 KBO 타자</span><b>${b.name}</b></button>`}</section>
-  ${seg('me', [['1', '내 위치'], ['2', '닮은 KBO 타자'], ['3', '뛴 자리']], 1)}<div class="g2 two three" data-on="${S.seg.me}">
-  <section class="stk p1"><h2>팀과 리그에서 내 위치</h2><div class="myax"><div class="ax hd"><span></span><span class="tr2"><em>열위</em><em>리그 중간</em><em>우위</em></span><span>팀 · 리그</span></div>${R.map(x => { const d = Math.max(-50, Math.min(50, 50 - x.top)); return h`<div class="ax"><span><b>${x.n}</b><small>${fmt(x)}</small></span><span class="tr2" role="img" aria-label="리그 상위 ${x.top}%"><i class="${x.top <= 33 ? 'up' : x.top >= 67 ? 'dn' : ''}" style="${d >= 0 ? `left:50%;width:${Math.max(d, 1.5)}%` : `right:50%;width:${-d}%`}"></i></span><span><b>${x.rank}위</b><small>상위 ${x.top}%</small></span></div>`; })}</div>
-  <p class="sub">팀은 ${My.MIN}타석 이상 ${X.T}명, 리그는 ${y}년 같은 조 ${P.n}팀의 ${My.MIN}타석 이상 타자 ${X.P}명과 견줬어요.</p></section>
-  <section class="stk p2">${b && h`<h2>나와 닮은 ${KB.year} KBO 타자</h2><div class="mykb"><p>${GN[b.pos] || 'KBO 타자'}</p><b>${b.name}</b><p>${line(b)}</p></div>
+  const P = pool(y, pit ? 'pit' : 'bat'), few = !C.ok(r), enough = !few && P.a.filter(C.ok).length >= (pit ? 15 : 20), unit = pit ? `${C.min / 3}이닝` : `${C.min}타석`;
+  const X = enough && My.standing(r, src(y), P.a, C), R = X ? X.rows : [], hi = R.filter(x => x.top <= 33).sort((a, b) => a.top - b.top), lo = R.filter(x => x.top >= 67).sort((a, b) => b.top - a.top), nm = a => a.slice(0, 2).map(x => x.s).join(', ');
+  const peersAt = !pit && enough && gk ? P.a.filter(x => C.ok(x) && grpOf(spotOf(y, x.tm, x.name)) === gk) : [], best = peersAt.length >= 8 && Math.max(1, Math.round((1 + peersAt.filter(x => My.ops(x) > My.ops(r) + 1e-9).length) / peersAt.length * 100));
+  const fmt = x => ({ sb: () => `${r.SB}개`, bb: () => pc(x.v), kk: () => pc(x.v), era: () => x.v.toFixed(2), whip: () => x.v.toFixed(2), pk: () => `${r.K}개`, pb: () => `${r.BB + r.HBP}개`, ip: () => x.v.toFixed(1) })[x.k]?.() ?? f3(x.v), KB = pit ? window.KBOP : kbo(), K = enough && KB && My.similar(r, P.a, KB, pit ? '' : gk, C), b = K?.best, kind = pit ? '투수' : '타자';
+  const line = q => pit ? [`방어율 ${q.era.toFixed(2)}`, `${q.W}승 ${q.L}패`, q.SV > 9 ? `${q.SV}세이브` : q.HD > 9 && `${q.HD}홀드`, `삼진 ${q.K}`].filter(Boolean).join(' · ') : `타율 ${f3(q.avg)} · 홈런 ${q.HR} · 도루 ${q.SB}`, role = q => pit ? { S: '선발 투수', R: '구원 투수' }[q.pos] || 'KBO 투수' : GN[q.pos] || 'KBO 타자';
+  // 전체가 리그 중간보다 아래면 가장 잘하는 항목을 앞에 세운다
+  const lead = X && X.all.top > 50 && hi[0], rest = hi.filter(x => x !== lead), W2 = pit ? [] : recent(US).bip.filter(x => x.n === p.name).map(x => x.w), by = myGames(p.name, pit);
+  const where = at.length > 0 && !pit && h`<h3>뛴 자리</h3><div class="myps">${at.map(([k, n]) => h`<div><span>${KP[k]}</span><i style="width:${Math.round(n / at[0][1] * 100)}%"></i><b>${n}경기</b></div>`)}</div>${best && h`<p>${y}년 같은 조 ${GN[gk]} ${peersAt.length}명 중 <b>공격 상위 ${best}%</b></p>`}<p class="sub">기록지 타순표에 적힌 자리예요. 수비 기록은 아직 모으지 않아 자리만 보여 드려요.</p>`;
+  const p4 = (W2.length > 0 || where) && h`<section class="stk p4">${W2.length > 0 && h`<h2>내 타구 방향</h2>${zmap(W2)}<div class="tr">${W2.length > 4 && h`<p>${tagRow(traits(W2))}</p><p>${traits(W2).text}</p>`}<p class="sub">최근 두 해 타구 ${W2.length}개 중 안타 ${W2.filter(isHit).length}개예요. 좌측과 우측은 포수가 보는 방향이고, 기록지의 수비 위치 기준이에요.${W2.length < 10 ? ' 10개 미만이라 참고만 하세요.' : ''}</p></div>`}${where}</section>`;
+  const tabs = [X && ['1', '내 위치'], b && ['2', `닮은 KBO`], by && ['3', pit ? '등판별' : '경기별'], p4 && ['4', W2.length ? '타구·자리' : '뛴 자리']].filter(Boolean), on = tabs.some(x => x[0] === S.seg.me) ? S.seg.me : tabs[0]?.[0];
+  return h`<div class="stk my">${head}${X ? h`<section class="mysay">${lead ? h`<p>가장 큰 강점</p><b>${lead.s} 팀 ${lead.rank}위, 리그 상위 ${lead.top}%</b>` : h`<p>${X.all.s} (${X.all.n} ${pit ? X.all.v.toFixed(2) : f3(X.all.v)})</p><b>팀 ${X.all.rank}위, 리그 상위 ${X.all.top}%</b>`}<p>${[rest.length && `${lead ? '또 다른 ' : ''}강점 ${nm(rest)}`, lo.length ? `아쉬운 점 ${nm(lo)}` : '뒤처지는 항목 없음', lead && `${X.all.s} 전체 팀 ${X.all.rank}위`].filter(Boolean).join(' · ')}</p>${b && h`<button data-a="seg" data-v="2" data-p="me"><span>닮은 KBO ${kind}</span><b>${b.name}</b></button>`}</section>` : h`<div class="emp0">${few ? `${unit}부터 팀, 리그, KBO ${kind}와 견줘 드려요. 지금은 ${pit ? ip(r.outs) + '이닝' : r.PA + '타석'}이에요.` : `${y}년에는 견줄 같은 조 기록이 아직 부족해요.`}</div>`}
+  ${tabs.length > 1 && h`<div class="seg segm" role="group" aria-label="보기 선택">${tabs.map(([v, t]) => h`<button data-a="seg" data-v="${v}" data-p="me" aria-pressed="${on === v}">${t}</button>`)}</div>`}<div class="g2 four ${X ? '' : 'few'}" data-on="${on}">
+  ${X && h`<section class="stk p1"><h2>팀과 리그에서 내 위치</h2><div class="myax"><div class="ax hd"><span></span><span class="tr2"><em>열위</em><em>리그 중간</em><em>우위</em></span><span>팀 · 리그</span></div>${R.map(x => { const d = Math.max(-50, Math.min(50, 50 - x.top)); return h`<div class="ax"><span><b>${x.n}</b><small>${fmt(x)}</small></span><span class="tr2" role="img" aria-label="리그 상위 ${x.top}%"><i class="${x.top <= 33 ? 'up' : x.top >= 67 ? 'dn' : ''}" style="${d >= 0 ? `left:50%;width:${Math.max(d, 1.5)}%` : `right:50%;width:${-d}%`}"></i></span><span><b>${x.rank}위</b><small>상위 ${x.top}%</small></span></div>`; })}</div>
+  <p class="sub">팀은 ${unit} 이상 ${X.T}명, 리그는 ${y}년 같은 조 ${P.n}팀의 ${unit} 이상 ${kind} ${X.P}명과 견줬어요.${pit ? ' 삼진과 볼넷·사구 순위는 상대한 타자 한 명당 비율로 매겨요.' : ''}</p></section>`}
+  ${b && h`<section class="stk p2"><h2>나와 닮은 ${KB.year} KBO ${kind}</h2><div class="mykb"><p>${role(b)}</p><b>${b.name}</b><p>${line(b)}</p></div>
   ${radar(b.ax, p.name, b.name)}
   <p>${wa(b.like[0].s)} ${b.like[1].s}에서 가장 닮았고, ${eun(b.like[4].s)} 달라요.</p>
   <p class="sub">숫자는 자기 리그에서 상위 몇 %인지예요. 바깥쪽일수록 앞서고, 안쪽 오각형이 리그 중간이에요.</p>
   <details class="rt"><summary class="sub">표로 보기</summary><table class="myt"><thead><tr><th class="name">자기 리그에서</th><th>${p.name}</th><th>${b.name}</th></tr></thead><tbody>${b.ax.map(x => h`<tr><td class="name">${x.s}</td><td>상위 ${x.me}%</td><td>상위 ${x.he}%</td></tr>`)}</tbody></table></details>
-  ${b.id && h`<div class="lnks"><a class="lnk" href="${nav1(b)}" target="_blank" rel="noopener">네이버 선수 페이지</a><a class="lnk" href="https://www.koreabaseball.com/Record/Player/HitterDetail/Total.aspx?playerId=${b.id}" target="_blank" rel="noopener">KBO 공식 페이지</a></div>`}
-  <p><b>다음으로 닮은 타자</b> ${K.more.map((q, i) => h`${i ? ', ' : ''}${who(q)}`)}</p>${K.same && ![b, ...K.more].some(q => q.name === K.same.name) && h`<p><b>${GN[gk]} 중에서는</b> ${who(K.same)}</p>`}
-  <p class="sub">${r.PA}타석으로 견준 재미용 비교예요. 경기가 쌓이면 바뀔 수 있어요.</p>`}
-  <details><summary class="sub">어떻게 견주나요</summary><p class="sub">사회인 리그와 KBO는 숫자 크기가 달라서, 각자 자기 리그 안에서 얼마나 앞서는지로 바꿔 견줘요. 타율, 장타(장타율에서 타율을 뺀 값), 볼넷·사구 비율, 삼진 비율, 출루당 도루 다섯 가지가 가장 비슷한 타자를 찾아요. 타석이 적은 기록은 리그 평균 ${My.MIN}타석을 섞어 과장을 줄여요. 도루 순위는 출루 한 번에 몇 개를 했는지로 매겨요. 수비 기록은 없어서 자리만 보여 드려요.</p><p class="sub">${KB === window.KBO ? h`KBO 기록은 위키백과 선수 문서(CC BY-SA 4.0)의 ${KB.year}년 성적에, 거기 없는 9명을 네이버 스포츠 기록 화면을 보고 더한 것이에요. 300타석 이상 ${K?.n}명이고, 빠진 선수가 있을 수 있어요.` : h`KBO 기록은 운영진이 ${md(KB.at)}에 넣은 ${KB.year}년 타자 ${K?.n}명이에요.`}</p></details></section>
-  <section class="stk p3">${where || h`<div class="emp0">기록지에 자리가 적힌 경기가 아직 없어요.</div>`}${best && h`<p>${y}년 같은 조 ${GN[gk]} ${peersAt.length}명 중 <b>공격 상위 ${best}%</b></p>`}<p class="sub">기록지 타순표에 적힌 자리예요. 수비 기록은 아직 모으지 않아 자리만 보여 드려요.</p></section></div></div>`;
+  ${b.id && h`<div class="lnks"><a class="lnk" href="${nav1(b)}" target="_blank" rel="noopener">네이버 선수 페이지</a><a class="lnk" href="https://www.koreabaseball.com/Record/Player/${pit ? 'Pitcher' : 'Hitter'}Detail/Total.aspx?playerId=${b.id}" target="_blank" rel="noopener">KBO 공식 페이지</a></div>`}
+  <p><b>다음으로 닮은 ${kind}</b> ${K.more.map((q, i) => h`${i ? ', ' : ''}${who(q)}`)}</p>${K.same && ![b, ...K.more].some(q => q.name === K.same.name) && h`<p><b>${GN[gk]} 중에서는</b> ${who(K.same)}</p>`}
+  <p class="sub">${pit ? `타자 ${r.BF}명을 상대한 기록` : `${r.PA}타석`}으로 견준 재미용 비교예요. 경기가 쌓이면 바뀔 수 있어요.</p>
+  <details><summary class="sub">어떻게 견주나요</summary>${pit ? h`<p class="sub">사회인 리그와 KBO는 숫자 크기가 달라서, 각자 자기 리그 안에서 얼마나 앞서는지로 바꿔 견줘요. 방어율, 피안타율, 상대한 타자당 삼진과 볼넷·사구, 경기당 이닝 다섯 가지가 가장 비슷한 투수를 찾아요. 기록이 적으면 리그 평균을 타자 20명만큼 섞어 과장을 줄여요. 사회인 경기 방어율은 7이닝 기준이에요.</p><p class="sub">KBO 기록은 위키백과 선수 문서(CC BY-SA 4.0)의 ${KB.year}년 성적이에요. 타자 150명 이상을 상대한 ${K.n}명이고, 문서에 ${KB.year}년 성적이 없는 류현진, 양현종, 김광현 같은 선수와 외국인 투수 대부분은 빠져 있어요.</p>` : h`<p class="sub">사회인 리그와 KBO는 숫자 크기가 달라서, 각자 자기 리그 안에서 얼마나 앞서는지로 바꿔 견줘요. 타율, 장타(장타율에서 타율을 뺀 값), 볼넷·사구 비율, 삼진 비율, 출루당 도루 다섯 가지가 가장 비슷한 타자를 찾아요. 타석이 적은 기록은 리그 평균 ${My.MIN}타석을 섞어 과장을 줄여요. 도루 순위는 출루 한 번에 몇 개를 했는지로 매겨요. 수비 기록은 없어서 자리만 보여 드려요.</p><p class="sub">${KB === window.KBO ? h`KBO 기록은 위키백과 선수 문서(CC BY-SA 4.0)의 ${KB.year}년 성적에, 거기 없는 9명을 네이버 스포츠 기록 화면을 보고 더한 것이에요. 300타석 이상 ${K.n}명이고, 빠진 선수가 있을 수 있어요.` : h`KBO 기록은 운영진이 ${md(KB.at)}에 넣은 ${KB.year}년 타자 ${K.n}명이에요.`}</p>`}</details></section>`}
+  ${by && h`<section class="stk p3">${by}</section>`}${p4}</div></div>`;
 }
 
 /* ---------- 선수단 ---------- */
@@ -1072,7 +1113,7 @@ const A = {
   tab(v) { S.tab = v; S.nt = S.np = null; S.vp = null; S.pv = ''; S.pp = ''; if (v === 'rec' && S.seg.rec === 'in') S.seg.rec = 'rank'; S.tm = ''; go(); setHash(); paint(true); scrollTo(0, 0); },
   paste() { A.tab('rec'); S.seg.rec = 'in'; paint(true); },
   ry(v) { S.ry = v; paint(true); }, rl(v) { S.rl = v; paint(true); }, rset(v) { [S.ry, S.rl] = v.split('|'); paint(true); }, oy(v) { S.oy = v; S.bp = ''; paint(true); }, ol(v) { S.ol = v; S.div = ''; S.bp = ''; paint(true); },
-  dy(v) { S.dy = v; paint(true); }, mp(v) { S.mp = v; paint(true); }, pick(v) { S.gid = v; go(); paint(true); }, calgo(v) { A.tab('game'); A.pick(v); scrollTo(0, 0); }, cy(v) { S.cy = v; paint(true); }, cm(v) { S.cm = v; paint(true); }, opp(v) { S.opp = v; S.bp = S.div = S.ol = S.oy = ''; go(); paint(true); }, bp(v) { S.bp = v; paint(true); }, div(v) { S.div = v; S.bp = ''; paint(true); }, sort(v, p) { const [c, d] = S.so[p]; S.so[p] = [v, c === v ? -d : v === 'rk' || v === 'name' ? 1 : -1]; paint(true); },
+  dy(v) { S.dy = v; paint(true); }, mp(v) { S.mp = v; S.mly = ''; paint(true); }, mly(v) { S.mly = v; paint(true); }, pick(v) { S.gid = v; go(); paint(true); }, calgo(v) { A.tab('game'); A.pick(v); scrollTo(0, 0); }, cy(v) { S.cy = v; paint(true); }, cm(v) { S.cm = v; paint(true); }, opp(v) { S.opp = v; S.bp = S.div = S.ol = S.oy = ''; go(); paint(true); }, bp(v) { S.bp = v; paint(true); }, div(v) { S.div = v; S.bp = ''; paint(true); }, sort(v, p) { const [c, d] = S.so[p]; S.so[p] = [v, c === v ? -d : v === 'rk' || v === 'name' ? 1 : -1]; paint(true); },
   tm(v) { S.tm = v; S.seg.tm = 'team'; paint(true); scrollTo(0, 0); }, tmo(v) { A.tab('opp'); A.opp(v); },
   form(v) { S.f = {}; S.form = v; paint(true); },
   vote(x, p) {
