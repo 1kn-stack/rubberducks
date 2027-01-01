@@ -12,22 +12,22 @@
     { k: 'rbi', n: '타점', s: '타점', a: r => r.RBI, b: r => r.PA, w: .5 },
     { k: 'run', n: '득점', s: '득점', a: r => r.R - r.HR, b: r => ob(r) - r.HR, w: .4 },
     { k: 'sb', n: '도루', s: '도루', a: r => r.SB, b: r => ob(r) - r.HR, w: 1 },
-    { k: 'bb', n: '볼넷·사구', s: '볼 고르기', a: r => r.BB + r.HBP, b: r => r.PA, w: .6 },
-    { k: 'kk', n: '삼진', s: '삼진 피하기', a: r => r.K, b: r => r.PA, low: 1, w: 1 }
+    { k: 'bb', n: '볼넷·사구', s: '선구안', a: r => r.BB + r.HBP, b: r => r.PA, w: .6 },
+    { k: 'kk', n: '삼진', s: '컨택', a: r => r.K, b: r => r.PA, low: 1, w: 1 }
   ];
   // 투수. 사회인 경기는 7이닝, KBO는 9이닝 방어율을 쓰지만 견줄 때는 같은 식으로 계산한다
   // w는 얼마나 크게 반영할지. 같은 조 투수들의 경기를 반으로 나눠 견줘 보니 삼진, 볼넷, 이닝은 꾸준하고(0.7~0.9) 점수와 안타는 덜하며(0.2~0.5) 홈런과 위기는 거의 그때그때 달라서, 꾸준한 항목을 크게 본다
   const ab = r => r.AB || r.BF - r.BB - r.HBP;
   const PX = [
-    { k: 'era', n: '방어율', s: '점수 막기', a: r => r.ER * 21, b: r => r.outs, low: 1, w: .5, m: 15 },
-    { k: 'lob', n: '위기 관리', s: '위기 넘기기', a: r => ob(r) - r.R, b: ob, w: .2, m: 9 },
-    { k: 'whip', n: 'WHIP', s: '출루 막기', a: r => (r.H + r.BB) * 3, b: r => r.outs, low: 1 },
-    { k: 'oba', n: '피안타율', s: '안타 막기', a: r => r.H, b: ab, low: 1, w: .5, m: 20 },
-    { k: 'hr', n: '피홈런', s: '홈런 막기', a: r => r.HR, b: r => r.BF, low: 1, w: .2, m: 20, mid: 1 },
-    { k: 'pk', n: '삼진', s: '삼진 잡기', a: r => r.K, b: r => r.BF, w: 1, m: 20 },
-    { k: 'pb', n: '볼넷', s: '볼넷 줄이기', a: r => r.BB, b: r => r.BF, low: 1, w: 1, m: 20 },
-    { k: 'hb', n: '사구', s: '사구 줄이기', a: r => r.HBP, b: r => r.BF, low: 1, w: .4, m: 20 },
-    { k: 'ip', n: '경기당 이닝', s: '긴 이닝', a: r => r.outs, b: r => r.G * 3, w: 1, m: 3 }
+    { k: 'era', n: '방어율', s: '실점 억제', a: r => r.ER * 21, b: r => r.outs, low: 1, w: .5, m: 15 },
+    { k: 'lob', n: '위기 관리', s: '위기 관리', a: r => ob(r) - r.R, b: ob, w: .2, m: 9 },
+    { k: 'whip', n: 'WHIP', s: '출루 억제', a: r => (r.H + r.BB) * 3, b: r => r.outs, low: 1 },
+    { k: 'oba', n: '피안타율', s: '안타 억제', a: r => r.H, b: ab, low: 1, w: .5, m: 20 },
+    { k: 'hr', n: '피홈런', s: '홈런 억제', a: r => r.HR, b: r => r.BF, low: 1, w: .2, m: 20, mid: 1 },
+    { k: 'pk', n: '삼진', s: '탈삼진', a: r => r.K, b: r => r.BF, w: 1, m: 20 },
+    { k: 'pb', n: '볼넷', s: '볼넷 억제', a: r => r.BB, b: r => r.BF, low: 1, w: 1, m: 20 },
+    { k: 'hb', n: '사구', s: '사구 억제', a: r => r.HBP, b: r => r.BF, low: 1, w: .4, m: 20 },
+    { k: 'ip', n: '경기당 이닝', s: '이닝 소화력', a: r => r.outs, b: r => r.G * 3, w: 1, m: 3 }
   ];
   const sum = (a, f) => a.reduce((x, y) => x + f(y), 0), rate = (x, r) => { const b = x.b(r); return b ? x.a(r) / b : NaN; };
   // 낮을수록 좋은 항목은 부호를 뒤집어, 언제나 클수록 좋은 값으로 견준다
@@ -58,7 +58,7 @@
     const mine = W.map((x, i) => cap(sgn(x) * (mix(x, i, me) - A[i].m) / A[i].s)), zs = Q.map(q => ({ q, z: W.map((x, i) => cap(sgn(x) * (rate(x, q) - B[i].m) / B[i].s)) }));
     const near = zs.map(({ q, z }) => ({ q, z, d: Math.sqrt(sum(z.map((v, i) => W[i].w * (v - mine[i]) ** 2), v => v)) })).sort((a, b) => a.d - b.d);
     // ax는 그림과 표에 나오는 상위 %. 닮은 점과 다른 점(like)도 같은 숫자로 골라 그림과 말이 어긋나지 않게 한다
-    const say = o => { if (!o) return o; const ax = W.map((x, i) => { const g = r => sgn(x) * rate(x, r); return { k: x.k, s: x.s, mv: rate(x, me), hv: rate(x, o.q), me: top(P.map(g), g(me), x.mid), he: top(Q.map(g), g(o.q), x.mid), z: Math.abs(o.z[i] - mine[i]) }; });
+    const say = o => { if (!o) return o; const ax = W.map((x, i) => { const g = r => sgn(x) * rate(x, r); return { k: x.k, n: x.n, s: x.s, mv: rate(x, me), hv: rate(x, o.q), me: top(P.map(g), g(me), x.mid), he: top(Q.map(g), g(o.q), x.mid), z: Math.abs(o.z[i] - mine[i]) }; });
       return { ...o.q, ...(C === BAT && { avg: o.q.H / o.q.AB, obp: (o.q.H + o.q.BB + o.q.HBP) / o.q.PA }), d: o.d, z: o.z, ax, like: ax.map(x => ({ s: x.s, gap: Math.abs(x.me - x.he), z: x.z })).sort((a, b) => a.gap - b.gap || a.z - b.z) }; };
     return { best: say(near[0]), more: near.slice(1, 3).map(say), same: grp && say(near.find(o => o.q.pos === grp)), of: p => say(near.find(o => o.q.pos === p)), mine, n: Q.length };
   }
