@@ -13,6 +13,8 @@ const D = { players: {}, staff: {}, games: {}, votes: {}, lineups: {}, drafts: {
 // 로그인한 사람. role: out(로그인 전) new(이름 적기 전) wait(승인 전) team money head
 const ME = { uid: null, nick: '', role: 'out', p: '', name: '', wait: {} };
 const ROLE = { team: '팀원', money: '총무', head: '감독' }, isHead = () => ME.role === 'head', isStaff = () => isHead() || ME.role === 'money', tabsOf = v => TABS[v === 'staff' && !isHead() ? 'money' : v];
+// 알림 설정(ntf)은 메뉴 줄이 아니라 위쪽 종 모양으로 연다
+const okTab = (v, k) => k === 'ntf' || tabsOf(v).some(t => t[0] === k);
 // 역할마다 읽을 수 있는 자료. firestore.rules와 같아야 한다
 const OPEN = ['games'], TEAM = [...OPEN, 'players', 'votes', 'lineups', 'box', 'base', 'scout', 'dues', 'ledger', 'polls'], MONEY = [...TEAM, 'staff', 'uniform', 'members'], CAN = { out: OPEN, new: OPEN, wait: OPEN, team: TEAM, money: MONEY, head: [...MONEY, 'drafts'] };
 const S = { view: 'staff', tab: 'game', gid: null, me: '', f: {}, sel: null, so: { bat: ['ops', -1], pit: ['outs', -1], rank: ['rk', 1] }, tm: '', rs: 'a', opp: '', bp: '', div: '', ry: '', rl: '', oy: '', ol: '', ed: '', form: '', parsed: null, arm: '', vp: null, seg: { opp: 'sum', rec: 'rank', tm: 'team', game: '1', team: '1', col: '1', money: '1', line: '1', due: '1', man: '1', me: '1' }, cs: 'a', ps: 'a', low: false, open: {}, pv: '', pp: '', po: [] };
@@ -309,22 +311,31 @@ const howOn = () => { const s = Push.st(); return s === 'kakao' ? h`<p>카카오
 const nhid = () => { try { return !!localStorage.getItem('rd_ntf'); } catch { return false; } };
 // 팀원 첫 화면 맨 위. 켰거나 닫았으면 나오지 않고, 마이에서 언제든 켤 수 있다
 const nbar = () => ME.p && ['off', 'kakao', 'home'].includes(Push.st()) && !nhid() && h`<section class="ntf"><div class="top"><b>투표 마감과 회비를 휴대폰으로 알려 드려요</b><button class="pri" data-a="non" ${S.nw ? 'disabled' : ''}>${S.nw ? '켜는 중' : '알림 켜기'}</button><button class="x" data-a="nx" aria-label="닫기">✕</button></div>${S.nh && howOn()}</section>`;
-function nmine() {
-  const s = Push.st(), R = Notify.rules(D.base.notify); if (!ME.p || !s) return '';
-  return h`<section class="stk" style="margin-top:24px;max-width:560px"><h2>휴대폰 알림</h2>${s === 'on' ? h`<p>이 기기에서 켜져 있어요.</p><p class="sub">${[R.vote && '투표 마감 전날과 당일 저녁에 답이 없을 때', R.due && `매달 ${R.due}일 저녁에 안 낸 돈이 있을 때`].filter(Boolean).join(', ') || '운영진이 직접 보낼 때'}만 알려 드려요.</p><div class="row"><button data-a="ntest" ${S.nw ? 'disabled' : ''}>시험 알림 보내기</button><button data-a="noff">끄기</button></div>` : s === 'off' ? h`<p class="sub">투표에 답하지 않았거나 안 낸 돈이 있을 때만 알려 드려요. 전화번호는 받지 않아요.</p><div class="row"><button class="pri" data-a="non" ${S.nw ? 'disabled' : ''}>${S.nw ? '켜는 중' : '알림 켜기'}</button></div>` : h`<div class="cardx">${howOn()}</div>`}</section>`;
+// 마이 맨 아래에는 지금 상태와 설정으로 가는 단추만 둔다
+const nmine = () => { const s = Push.st(); return ME.p && s ? h`<button class="pl1" style="margin-top:24px;max-width:560px" data-a="tab" data-v="ntf"><span><b>휴대폰 알림</b><small>${s === 'on' ? '이 기기에서 켜져 있어요' : '이 기기에서 꺼져 있어요'}</small></span><span>설정</span></button>` : ''; };
+// 내가 받는 종류는 서버에만 있다
+async function nload() { const one = (o, f) => Push.call(o).then(f, e => f({ err: e.message })); S.nt ||= {}; await Promise.all([one({ do: 'me' }, x => S.np = x), isStaff() && one({ do: 'who' }, x => S.nt = x)]); paint(true); }
+/* 알림 설정 메뉴(위쪽 종 모양). 팀원은 내 알림만, 운영진은 아래에 팀 알림도 나온다 */
+function vSet() {
+  if (!S.np) { S.np = { wait: 1 }; setTimeout(nload); } const s = Push.st(), n = S.np, R = isStaff() ? Notify.rules(D.base.notify) : n.rules, sw = (k, t) => h`<button class="swt" role="switch" data-a="npref" data-v="${k}" aria-checked="${!!n[k]}" aria-label="${t} 알림"><i></i></button>`;
+  return h`<div class="nset"><section class="stk"><h2>내 알림</h2>${!ME.p ? h`<p class="warn">선수단과 연결되면 알림을 켤 수 있어요. 운영진에게 이름 연결을 부탁해 주세요.</p>` : h`<div>
+  <div class="ntr"><div><b>이 기기</b><small>${{ on: '켜져 있어요', off: '꺼져 있어요', deny: '막혀 있어요', '': '확인하는 중이에요' }[s] || '여기서는 켤 수 없어요'}</small></div>${s === 'on' ? h`<button data-a="ntest" ${S.nw ? 'disabled' : ''}>시험 알림</button><button data-a="noff">${S.arm === 'noff' ? '한 번 더 누르면 꺼져요' : '끄기'}</button>` : s === 'off' && h`<button class="pri" data-a="non" ${S.nw ? 'disabled' : ''}>${S.nw ? '켜는 중' : '알림 켜기'}</button>`}</div>
+  ${(s === 'on' || n.n > 0) && !n.wait && !n.err && h`<div class="ntr"><div><b>투표</b><small>참석이나 모임 투표에 답하지 않았을 때</small></div>${sw('vote', '투표')}</div><div class="ntr"><div><b>회비</b><small>회비, 리그비, 벌금이 남아 있을 때</small></div>${sw('due', '회비')}</div>`}</div>
+  ${!['on', 'off', ''].includes(s) && h`<div class="cardx ntf" style="border:0;margin:0">${howOn()}</div>`}${n.err && h`<p class="warn">알림 서버에 연결하지 못했어요. (${n.err})</p>`}
+  <p class="sub">${R && Notify.say(R) ? `${Notify.say(R)}에 보내요. ` : ''}이미 답했거나 낼 돈이 없으면 오지 않아요.</p>`}</section>${isStaff() && vTeamSet(R)}</div>`;
 }
-async function nload() { try { S.nt = { ...await Push.call({ do: 'who' }) }; } catch (e) { S.nt = { err: e.message }; } paint(true); }
-// 운영진: 자동 알림 켜고 끄기, 지금 보내기, 켠 사람
-function vNotify() {
-  // 이 칸이 보일 때만 서버에 묻는다
-  if (!S.nt && (S.seg.col === '4' || innerWidth >= 900)) { S.nt = { wait: 1 }; setTimeout(nload); } const t = S.nt || { wait: 1 }, R = Notify.rules(D.base.notify), on = new Set(t.on || []), P = players(), act = P.filter(p => !resting(p, ym0())), no = act.filter(p => !on.has(p.id)), V = Notify.unanswered(D, today()), W = owes();
-  const row = (k, name, say, a, one) => { const go = a.filter(x => on.has(x.p.id)).length, msg = a.length && one(a[0]); return h`<div class="ntr"><div><b>${name} ${a.length}명</b><small>${a.length ? `알림 켠 ${go}명에게 가요. 예: "${msg.body}"` : say}</small></div><button class="${go ? 'pri' : ''}" data-a="nsend" data-v="${k}" ${go && !S.nw ? '' : 'disabled'}>${S.arm === 'n' + k ? '한 번 더 누르면 보내요' : '지금 보내기'}</button></div>`; };
-  const at = x => { const d = new Date(x.at); return `${md(Notify.kst(x.at))} ${p2(d.getHours())}:${p2(d.getMinutes())}`; }, sw = (k, v) => h`<button data-a="nset" data-v="${k}" aria-pressed="${!!v}" class="${v ? 'pri' : ''}">${v ? '켜짐' : '꺼짐'}</button>`;
-  return h`<h2>휴대폰 알림</h2><p class="sub">앱에서 알림을 켠 팀원의 휴대폰에 떠요. 무료이고 전화번호는 쓰지 않아요.</p>${t.err && h`<p class="warn">알림 서버에 연결하지 못했어요. (${t.err})</p>`}
-  <h3>자동으로 보내기</h3><div><div class="ntr"><div><b>투표 마감</b><small>마감 전날과 당일 저녁 7시대, 답하지 않은 사람에게</small></div>${sw('vote', R.vote)}</div><div class="ntr"><div><b>회비·리그비·벌금</b><small>매달 <select data-go="nday" aria-label="회비 알림 날짜">${Array.from({ length: 28 }, (_, i) => h`<option value="${i + 1}" ${(R.due || 25) === i + 1 ? 'selected' : ''}>${i + 1}일</option>`)}</select> 저녁 7시대, 안 낸 사람에게</small></div>${sw('due', R.due)}</div></div>
-  <h3>지금 보내기</h3><div>${row('vote', '투표 답이 없는 사람', '지금 받고 있는 투표에 모두 답했거나, 열린 투표가 없어요.', V, x => Notify.voteMsg(x, today()))}${row('due', '안 낸 돈이 있는 사람', '밀린 돈이 없어요.', W, Notify.dueMsg)}</div>
-  <h3>알림을 켠 사람 ${t.wait ? '' : act.length - no.length + '명'}</h3>${t.wait ? h`<p class="sub">불러오는 중이에요.</p>` : !t.err && h`${on.size > 0 && h`<p>${P.filter(p => on.has(p.id)).map(p => p.name).join(', ')}</p>`}${no.length > 0 && h`<p class="sub"><b>아직 안 켠 사람</b> ${no.map(p => p.name).join(', ')}</p>`}<div class="row"><button data-a="msg" data-v="ntf">알림 켜기 안내 문구</button></div>`}
-  ${t.sent?.length > 0 && h`<h3>최근에 보낸 알림</h3><div class="chk uo">${t.sent.map(x => h`<div><span><b>${x.k === 'vote' ? '투표' : '회비'} ${x.to.length}명</b><small>${at(x)} · ${x.auto ? '자동' : '직접 보냄'}${x.off.length ? ` · 못 받은 ${x.off.length}명` : ''}</small></span></div>`)}</div>`}`;
+// 운영진: 보내는 날과 시각, 지금 보내기, 켠 사람
+function vTeamSet(R) {
+  const t = S.nt && (S.nt.on || S.nt.err) ? S.nt : { wait: 1 }, on = new Set(t.on || []), P = players(), act = P.filter(p => !resting(p, ym0())), no = act.filter(p => !on.has(p.id)), V = Notify.unanswered(D, today()), W = owes();
+  const sel = (k, name, opts, v) => h`<select class="pk" data-go="nset" data-p="${k}" id="ns_${k}" aria-label="${name}">${opts.map(([x, y]) => h`<option value="${x}" ${String(x) === String(v) ? 'selected' : ''}>${y}</option>`)}</select>`, hours = Notify.HOURS.map(x => [x, Notify.hsay(x)]);
+  const row = (k, name, none, a, one) => { const go = a.filter(x => (t[k] || []).includes(x.p.id)).length; return h`<div class="ntr"><div><b>${name} ${a.length}명</b><small>${!a.length ? none : t.wait ? '확인하는 중이에요' : go ? `알림을 켠 ${go}명에게 가요. 예: "${one(a[0]).body}"` : '이 가운데 알림을 켠 사람이 아직 없어요.'}</small></div><button class="${go ? 'pri' : ''}" data-a="nsend" data-v="${k}" ${go && !S.nw ? '' : 'disabled'}>${S.arm === 'n' + k ? '한 번 더 누르면 보내요' : '지금 보내기'}</button></div>`; };
+  const at = x => { const d = new Date(x.at); return `${md(Notify.kst(x.at))} ${p2(d.getHours())}:${p2(d.getMinutes())}`; }, offs = p => [!t.vote?.includes(p.id) && '투표', !t.due?.includes(p.id) && '회비'].filter(Boolean).join('·');
+  return h`<section class="stk"><h2>팀 알림 보내는 때</h2><p class="sub">감독과 총무만 바꿀 수 있어요. 바꾸면 모두에게 적용돼요.</p>
+  <div><b>투표에 답하지 않은 사람에게</b><div class="row pks">${sel('vote', '투표 알림을 보낼 날', ['12', '1', '2', ''].map(x => [x, Notify.WHEN[x]]), R.vote)}${R.vote && sel('vh', '투표 알림 시각', hours, R.vh)}</div></div>
+  <div><b>회비·리그비·벌금이 남은 사람에게</b><div class="row pks">${sel('due', '회비 알림을 보낼 날', [...Array.from({ length: 28 }, (_, i) => [i + 1, `매달 ${i + 1}일`]), [0, '안 보냄']], R.due)}${R.due > 0 && sel('dh', '회비 알림 시각', hours, R.dh)}</div></div></section>
+  <section class="stk"><h2>지금 보내기</h2><div>${row('vote', '투표 답이 없는 사람', '지금 받고 있는 투표에 모두 답했거나, 열린 투표가 없어요.', V, x => Notify.voteMsg(x, today()))}${row('due', '안 낸 돈이 있는 사람', '밀린 돈이 없어요.', W, Notify.dueMsg)}</div></section>
+  <section class="stk"><h2>알림을 켠 사람 ${t.wait || t.err ? '' : act.length - no.length + '명'}</h2>${t.err ? h`<p class="warn">불러오지 못했어요. (${t.err})</p>` : t.wait ? h`<p class="sub">불러오는 중이에요.</p>` : h`${on.size > 0 && h`<p>${P.filter(p => on.has(p.id)).map(p => p.name + (offs(p) ? `(${offs(p)} 안 받음)` : '')).join(', ')}</p>`}${no.length > 0 && h`<p class="sub"><b>아직 안 켠 사람</b> ${no.map(p => p.name).join(', ')}</p>`}<div class="row"><button data-a="msg" data-v="ntf">알림 켜기 안내 문구</button></div>`}</section>
+  ${t.sent?.length > 0 && h`<section class="stk"><h2>최근에 보낸 알림</h2><div class="chk uo">${t.sent.map(x => h`<div><span><b>${x.k === 'vote' ? '투표' : '회비'} ${x.to.length}명</b><small>${at(x)} · ${x.auto ? '자동' : '직접 보냄'}${x.off.length ? ` · 못 받은 ${x.off.length}명` : ''}</small></span></div>`)}</div></section>`}`;
 }
 
 /* ---------- 팀원: 경기 ---------- */
@@ -679,14 +690,13 @@ function votePreview(g) {
 }
 function vCollect() {
   const g = cur(), c = g && tally(g), a = orders(false), done = orders(true), ok = ready(), logo = ok.filter(o => o.logo === 'O').length;
-  return h`${vLogins()}${seg('col', [['1', '경기 투표'], ['3', `모임·기타 ${pollsOn().length}`], ['2', `유니폼 ${a.length}`], ['4', '알림']], 1)}<div class="stk ${['3', '4'].includes(S.seg.col) ? 'nomo' : ''}" style="margin-bottom:18px"><h2>받은 답 붙여 넣기</h2><p class="sub">단톡 투표 결과나 답글, 유니폼 답장을 그대로 넣으세요. 어느 쪽인지 알아서 나눠요. 투표와 유니폼은 따로 넣어 주세요.</p><textarea id="upaste" data-f="upaste" aria-label="받은 답" style="min-height:72px">${S.f.upaste ?? ''}</textarea><div class="row"><button class="pri" data-a="cparse">정리하기</button></div>${S.vp && votePreview(g)}</div>
+  return h`${vLogins()}${seg('col', [['1', '경기 투표'], ['3', `모임·기타 ${pollsOn().length}`], ['2', `유니폼 ${a.length}`]], 1)}<div class="stk ${S.seg.col === '3' ? 'nomo' : ''}" style="margin-bottom:18px"><h2>받은 답 붙여 넣기</h2><p class="sub">단톡 투표 결과나 답글, 유니폼 답장을 그대로 넣으세요. 어느 쪽인지 알아서 나눠요. 투표와 유니폼은 따로 넣어 주세요.</p><textarea id="upaste" data-f="upaste" aria-label="받은 답" style="min-height:72px">${S.f.upaste ?? ''}</textarea><div class="row"><button class="pri" data-a="cparse">정리하기</button></div>${S.vp && votePreview(g)}</div>
   <div class="g2 two three" data-on="${S.seg.col}"><section class="stk p1"><h2>경기 투표</h2>${g ? h`${strip(g, 1)}${counts(c)}<div class="names">${[['yes', '참석'], ['no', '불참'], ['maybe', '미정'], ['none', '미응답']].map(([k, t]) => c[k].length > 0 && h`<p><b>${t}</b>${c[k].map(p => p.name + (vote(g.id, p.id)?.m ? `(${vote(g.id, p.id).m})` : '')).join(', ')}</p>`)}</div><div class="row"><button class="pri" data-a="msg" data-v="ask">투표 요청 문구</button><button data-a="msg" data-v="who">취합 결과 문구</button></div>` : h`${nogame()}<button data-a="tab" data-v="game">경기 추가하러 가기</button>`}</section>
   <section class="stk p3">${vPolls()}</section>
   <section class="stk p2"><h2>유니폼 신청 ${a.length}명</h2>${a.length ? h`<div class="chk uo">${a.map(uRow)}</div>` : h`<div class="emp0">아직 들어온 신청이 없어요. 양식을 보내고 받은 답장을 위에 붙여 넣으세요.</div>`}
   ${a.length > 0 && h`<p class="sub">${ok.length ? `${ok.length}명 전달 가능${logo ? `, 헬멧 로고 추가금 ${won(logo * Uniform.FEE)}` : ''}.` : ''}${a.length > ok.length ? ` 확인이 필요한 ${a.length - ok.length}명은 전달 문구에서 빠져요.` : ''}</p>`}
   <div class="row"><button class="${ok.length ? '' : 'pri'}" data-a="msg" data-v="uform">신청 양식</button><button data-a="unew">직접 적기</button>${ok.length > 0 && h`<button class="pri" data-a="msg" data-v="uven">업체 전달 문구</button><button data-a="msg" data-v="uxls">엑셀용 표</button><button data-a="usent">${ok.length}명 전달 완료로 표시</button>`}</div>
-  ${done.length > 0 && h`<h3>전달한 신청 ${done.length}명</h3><div class="chk uo">${done.map(uRow)}</div>`}<p class="sub">신청 내용은 운영진만 볼 수 있어요. 유니폼을 받은 뒤 삭제하면 키와 몸무게도 함께 지워져요.</p></section>
-  <section class="stk p4">${vNotify()}</section></div>`;
+  ${done.length > 0 && h`<h3>전달한 신청 ${done.length}명</h3><div class="chk uo">${done.map(uRow)}</div>`}<p class="sub">신청 내용은 운영진만 볼 수 있어요. 유니폼을 받은 뒤 삭제하면 키와 몸무게도 함께 지워져요.</p></section></div>`;
 }
 
 /* ---------- 총무 ---------- */
@@ -891,7 +901,7 @@ function paint(now) {
   dirty = false;
   const inn = !!ROLE[ME.role];
   if (!isStaff()) S.view = 'team';
-  if (!tabsOf(S.view).some(t => t[0] === S.tab)) S.tab = 'game';
+  if (!okTab(S.view, S.tab)) S.tab = 'game'; $('#bell').hidden = !inn; $('#bell').setAttribute('aria-pressed', S.tab === 'ntf');
   $('#sw').hidden = !isStaff(); $('#v-staff').textContent = isHead() || !isStaff() ? '운영진' : '총무'; document.querySelector('.bar').classList.toggle('none', !inn);
   $('#who').innerHTML = val(ME.uid ? h`<span>${pn(ME.p) !== '(삭제된 선수)' ? pn(ME.p) : ME.name || ME.nick || '카카오 로그인'}${inn && ME.role !== 'team' ? ' · ' + ROLE[ME.role] : ''}</span><button data-a="logout">로그아웃</button>` : ''); $('#v-team').setAttribute('aria-pressed', S.view === 'team'); $('#v-staff').setAttribute('aria-pressed', S.view === 'staff');
   // 내가 답할 것이 남아 있으면 메뉴와 "팀원" 단추에 숫자를 붙인다
@@ -900,7 +910,7 @@ function paint(now) {
   const nav = $('#tabs'), nh = val(tabs); nav.classList.toggle('many', tabs.length > 6); if (nav._h !== nh) { nav.innerHTML = nav._h = nh; }
   const a = document.activeElement, key = a && app.contains(a) ? a.id ? '#' + CSS.escape(a.id) : a.dataset.a ? `[data-a="${a.dataset.a}"][data-v="${CSS.escape(a.dataset.v || '')}"]${a.dataset.p ? `[data-p="${CSS.escape(a.dataset.p)}"]` : ''}` : '' : '', ss = a?.selectionStart;
   const sx = [...app.querySelectorAll('.scroll,.strip')].map(e => e.scrollLeft);
-  const v = { game: S.view === 'team' ? vTeamGame : vGame, collect: vCollect, line: vLine, rec: vRec, opp: vOpp, man: vMan, money: vMoney, cal: vCal, due: vDues, me: () => h`${vMe()}${nmine()}` }[S.tab];
+  const v = { game: S.view === 'team' ? vTeamGame : vGame, collect: vCollect, line: vLine, rec: vRec, opp: vOpp, man: vMan, money: vMoney, cal: vCal, due: vDues, ntf: vSet, me: () => h`${vMe()}${nmine()}` }[S.tab];
   app.innerHTML = val(inn ? v() : vDoor());
   app.querySelectorAll('.scroll,.strip').forEach((e, i) => e.scrollLeft = sx[i] || 0);
   if (key) { const e = app.querySelector(key); if (e) { e.focus({ preventScroll: true }); try { if (ss != null) e.setSelectionRange(ss, ss); } catch {} } }
@@ -908,7 +918,7 @@ function paint(now) {
 }
 const go = () => { S.sel = null; S.f = {}; S.form = ''; S.ed = ''; S.arm = ''; if (ME.role === 'team' && Object.keys(LATER).some(c => !subs[c] && !later(c))) connect(); };
 const setHash = () => { const x = '#' + S.view + '-' + S.tab; if (location.hash !== x) location.hash = x; };
-const fromHash = () => { const m = location.hash.match(/^#(team|staff)-(\w+)$/); if (m && tabsOf(m[1]).some(t => t[0] === m[2]) && (m[1] !== S.view || m[2] !== S.tab)) { S.view = m[1]; S.tab = m[2]; go(); paint(true); } };
+const fromHash = () => { const m = location.hash.match(/^#(team|staff)-(\w+)$/); if (m && okTab(m[1], m[2]) && (m[1] !== S.view || m[2] !== S.tab)) { S.view = m[1]; S.tab = m[2]; go(); paint(true); } };
 
 /* ---------- 라인업 조작 ---------- */
 const setDraft = d => { const g = cur(); return save('drafts/' + g.id, tidy(d)); };
@@ -925,13 +935,15 @@ const arm = v => { if (S.arm === v) { S.arm = ''; return true; } S.arm = v; pain
 const A = {
   async non() {
     if (Push.st() !== 'off') { S.nh = !S.nh; return paint(true); }
-    S.nw = 1; paint(true); try { await Push.on(); toast('알림을 켰어요.'); } catch (e) { toast(e.message || '알림을 켜지 못했어요.'); } S.nw = 0; paint(true);
+    S.nw = 1; paint(true); try { await Push.on(); toast('알림을 켰어요.'); if (S.tab === 'ntf') nload(); } catch (e) { toast(e.message || '알림을 켜지 못했어요.'); } S.nw = 0; paint(true);
   },
   noff() { if (arm('noff')) Push.off().then(() => toast('이 기기의 알림을 껐어요.'), () => toast('이 기기의 알림을 껐어요.')); else toast('한 번 더 누르면 꺼져요.'); },
   async ntest() { S.nw = 1; paint(true); try { await Push.test(); toast('보냈어요. 잠시 뒤 알림이 떠요.'); } catch (e) { toast(e.message); } S.nw = 0; paint(true); },
-  nx() { try { localStorage.setItem('rd_ntf', '1'); } catch {} toast('마이에서 언제든 켤 수 있어요.'); paint(true); }, nout() { Push.out(); },
-  nset(k) { const R = Notify.rules(D.base.notify); save('base/notify', { ...R, [k]: k === 'vote' ? !R.vote : R.due ? 0 : 25 }).then(x => x && toast(Notify.rules(D.base.notify)[k] ? '자동으로 보내요.' : '자동으로 보내지 않아요.')); },
-  nday(v) { save('base/notify', { ...Notify.rules(D.base.notify), due: +v }).then(x => x && toast(`매달 ${v}일 저녁에 보내요.`)); },
+  nx() { try { localStorage.setItem('rd_ntf', '1'); } catch {} toast('위쪽 종 모양에서 언제든 켤 수 있어요.'); paint(true); }, nout() { Push.out(); },
+  // 팀 알림: 날과 시각
+  nset(v, k) { const R = { ...Notify.rules(D.base.notify), [k]: k === 'vote' ? v : +v }; save('base/notify', R).then(x => x && toast(Notify.say(R) ? `${Notify.say(R)}에 보내요.` : '자동으로 보내지 않아요.')); },
+  // 내 알림: 받을 종류
+  async npref(k) { const v = !S.np[k]; S.np = { ...S.np, [k]: v }; paint(true); try { await Push.call({ do: 'pref', k, v }); toast(`${k === 'vote' ? '투표' : '회비'} 알림을 ${v ? '받아요' : '받지 않아요'}.`); } catch (e) { S.np = { ...S.np, [k]: !v }; toast(e.message); } if (isStaff()) nload(); else paint(true); },
   async nsend(k) { if (!arm('n' + k)) return; S.nw = 1; paint(true); try { const r = await Push.call({ do: 'send', k }); toast(r.to.length ? `${r.to.length}명에게 보냈어요.` : '받을 수 있는 사람이 없었어요.'); } catch (e) { toast(e.message); } S.nw = 0; nload(); },
   login() { Cloud.login(); }, logout() { onUser(null, ''); Cloud.logout(); },
   join() {
@@ -989,7 +1001,7 @@ const A = {
     const x = polls().find(y => y.id === id), go2 = b => { S.tab = 'money'; go(); S.seg.money = '3'; S.bl = b; setHash(); paint(true); scrollTo(0, 0); }; if (D.dues[x.bill]) return go2(x.bill); if (!arm('b' + id)) return;
     const n = 'c' + uid(), who = ptally(x).yes.map(p => p.id); Promise.all([save('dues/' + n, { kind: x.k === 'league' ? '리그비' : '기타', title: x.t.slice(0, 30), d: today(), amount: x.cost || 0, who, paid: {} }), part('polls/' + id, { bill: n })]).then(r => r.every(Boolean) && toast(x.cost ? `${who.length}명에게 ${won(x.cost)}씩 걷도록 만들었어요.` : `${who.length}명을 넣었어요. 1인 금액을 저장해 주세요.`)); go2(n);
   },
-  tab(v) { S.tab = v; S.nt = null; S.vp = null; S.pv = ''; S.pp = ''; if (v === 'rec' && S.seg.rec === 'in') S.seg.rec = 'rank'; S.tm = ''; go(); setHash(); paint(true); scrollTo(0, 0); },
+  tab(v) { S.tab = v; S.nt = S.np = null; S.vp = null; S.pv = ''; S.pp = ''; if (v === 'rec' && S.seg.rec === 'in') S.seg.rec = 'rank'; S.tm = ''; go(); setHash(); paint(true); scrollTo(0, 0); },
   paste() { A.tab('rec'); S.seg.rec = 'in'; paint(true); },
   ry(v) { S.ry = v; paint(true); }, rl(v) { S.rl = v; paint(true); }, rset(v) { [S.ry, S.rl] = v.split('|'); paint(true); }, oy(v) { S.oy = v; S.bp = ''; paint(true); }, ol(v) { S.ol = v; S.div = ''; S.bp = ''; paint(true); },
   dy(v) { S.dy = v; paint(true); }, mp(v) { S.mp = v; paint(true); }, pick(v) { S.gid = v; go(); paint(true); }, calgo(v) { A.tab('game'); A.pick(v); scrollTo(0, 0); }, cy(v) { S.cy = v; paint(true); }, cm(v) { S.cm = v; paint(true); }, opp(v) { S.opp = v; S.bp = S.div = S.ol = S.oy = ''; go(); paint(true); }, bp(v) { S.bp = v; paint(true); }, div(v) { S.div = v; S.bp = ''; paint(true); }, sort(v, p) { const [c, d] = S.so[p]; S.so[p] = [v, c === v ? -d : v === 'rk' || v === 'name' ? 1 : -1]; paint(true); },

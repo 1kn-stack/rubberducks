@@ -21,9 +21,9 @@
   // 지금 받고 있는 경기와 투표. z는 마감일
   const openGames = (games, T) => list(games).filter(g => !g.ex && (g.us == null || g.us === '') && win(g, T).st === 'on').map(g => ({ g, z: win(g, T).z }));
   const openPolls = (polls, T) => list(polls).filter(x => !x.end && x.z >= T);
-  // 답이 남은 사람: [{ p, w: [{ t, z }] }]. soon이면 오늘이나 내일 마감하는 것만. 휴면 회원은 빼고 센다
-  function unanswered(D, T, soon) {
-    const ok = z => !soon || z <= plus(T, 1), G = openGames(D.games, T).filter(x => ok(x.z)), L = openPolls(D.polls, T).filter(x => ok(x.z));
+  // 답이 남은 사람: [{ p, w: [{ t, z }] }]. when이 있으면 그날 알릴 것만('1' 마감 전날, '2' 마감 당일, '12' 둘 다). 휴면 회원은 빼고 센다
+  function unanswered(D, T, when) {
+    const ok = z => when == null || when.includes('1') && z === plus(T, 1) || when.includes('2') && z === T, G = openGames(D.games, T).filter(x => ok(x.z)), L = openPolls(D.polls, T).filter(x => ok(x.z));
     return people(D).filter(p => !resting(p, T.slice(0, 7))).map(p => ({ p, w: [...G.filter(x => !D.votes[x.g.id + '__' + p.id]).map(x => ({ t: `${md(x.g.d)} ${x.g.opp}전`, z: x.z, d: x.g.d })), ...L.filter(x => !full(x, p.id)).map(x => ({ t: x.t || '모임 투표', z: x.z, d: '' }))].sort((a, b) => a.z.localeCompare(b.z) || a.d.localeCompare(b.d)) })).filter(x => x.w.length);
   }
   const until = (z, T) => z === T ? '오늘 밤 마감' : z === plus(T, 1) ? '내일 밤 마감' : `${md(z)} 밤 마감`;
@@ -32,8 +32,11 @@
   const voteMsg = (x, T) => ({ title: '투표 답이 남았어요', body: `${more(x.w)} · ${until(x.w[0].z, T)}`, url: '/#team-game', tag: 'vote' });
   const dueMsg = x => ({ title: '아직 입금 전인 돈이 있어요', body: `${more(x.w)} · ${won(x.amt)}. 이미 보냈다면 총무에게 알려 주세요.`, url: '/#team-due', tag: 'due' });
 
-  // 자동 알림 설정은 base/notify. 정한 적이 없으면 투표는 켜고 회비는 25일. due가 0이면 회비는 보내지 않는다
-  const rules = s => ({ vote: s?.vote !== false, due: s?.due ?? 25 });
-  const N = { kst, plus, autoWin, win, resting, ans, full, duesOf, owes, people, openGames, openPolls, unanswered, voteMsg, dueMsg, rules };
+  // 자동 알림 설정은 base/notify. vote: 보낼 날('12'는 마감 전날과 당일, 빈 글자면 안 보냄), due: 매달 며칠(0이면 안 보냄), vh와 dh: 보낼 시각(8~21시)
+  const HOURS = Array.from({ length: 14 }, (_, i) => i + 8), hour = h => HOURS.includes(+h) ? +h : 19, WHEN = { 12: '마감 전날과 당일', 1: '마감 전날만', 2: '마감 당일만', '': '안 보냄' };
+  const rules = s => ({ vote: s?.vote === false ? '' : typeof s?.vote === 'string' && s.vote in WHEN ? s.vote : '12', vh: hour(s?.vh), due: s?.due ?? 25, dh: hour(s?.dh) });
+  const hsay = h => `${h < 12 ? '오전' : h === 12 ? '낮' : '오후'} ${h > 12 ? h - 12 : h}시대`;
+  const say = R => [R.vote && `투표는 ${WHEN[R.vote].replace('만', '')} ${hsay(R.vh)}`, R.due && `회비는 매달 ${R.due}일 ${hsay(R.dh)}`].filter(Boolean).join(', ');
+  const N = { kst, plus, autoWin, win, resting, ans, full, duesOf, owes, people, openGames, openPolls, unanswered, voteMsg, dueMsg, rules, HOURS, WHEN, hsay, say };
   if (typeof module !== 'undefined' && module.exports) module.exports = N; else root.Notify = N;
 })(typeof window !== 'undefined' ? window : globalThis);
