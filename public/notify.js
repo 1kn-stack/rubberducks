@@ -17,9 +17,9 @@
   const duesOf = (p, du, T) => du.paid?.[p.id] || (resting(p, du.id) ? 'z' : du.id > T.slice(0, 7) ? '' : 'n');
   const owes = (dues, P, T) => { const a = list(dues).filter(d => d.amount > 0).sort((x, y) => x.id.localeCompare(y.id)); return P.map(p => { const w = a.filter(d => isYm(d.id) ? duesOf(p, d, T) === 'n' : d.who.includes(p.id) && !d.paid?.[p.id]).map(d => ({ k: isYm(d.id) ? '회비' : ['벌금', '기타'].includes(d.kind) ? d.kind : '리그비', t: isYm(d.id) ? `${d.id.slice(0, 4) === T.slice(0, 4) ? '' : d.id.slice(2, 4) + '년 '}${+d.id.slice(5)}월 회비` : d.title, amt: d.amount, id: d.id })); return { p, w, amt: w.reduce((n, x) => n + x.amt, 0) }; }).filter(x => x.w.length); };
 
-  // 돈 알림을 종류나 항목 하나로 좁힌다. id: m 회비, l 리그비, f 벌금, e 기타, 또는 걷을 돈 하나의 문서 이름. 비우면 모두
-  const KIND = { m: '회비', l: '리그비', f: '벌금', e: '기타' };
-  const onlyDue = (a, id) => !id ? a : a.map(x => { const w = x.w.filter(y => KIND[id] ? y.k === KIND[id] : y.id === id); return { ...x, w, amt: w.reduce((n, y) => n + y.amt, 0) }; }).filter(x => x.w.length);
+  // 돈을 종류나 항목으로 좁힌다. id: m 회비, l 리그비, f 벌금, e 기타(여러 글자면 그 종류 모두), 또는 걷을 돈 하나의 문서 이름
+  const KIND = { m: '회비', l: '리그비', f: '벌금', e: '기타' }, codeOf = (id, d) => isYm(id) ? 'm' : d?.kind === '벌금' ? 'f' : d?.kind === '기타' ? 'e' : 'l';
+  const onlyDue = (a, id) => { const ks = /^[mlfe]{1,4}$/.test(id) ? [...id].map(c => KIND[c]) : null; return a.map(x => { const w = x.w.filter(y => ks ? ks.includes(y.k) : y.id === id); return { ...x, w, amt: w.reduce((n, y) => n + y.amt, 0) }; }).filter(x => x.w.length); };
   // 종류마다 한 줄: '1월 회비 20,000원', 여러 개면 '벌금 2건 20,000원'
   const dueLines = w => Object.values(KIND).map(k => { const a = w.filter(y => y.k === k); return a.length && `${a.length > 1 ? `${k} ${a.length}건` : a[0].t} ${won(a.reduce((n, y) => n + y.amt, 0))}`; }).filter(Boolean);
 
@@ -46,35 +46,56 @@
   const lined = (D, g, l) => { const yes = new Set(coming(D, g).map(p => p.id)); return people(D).filter(p => yes.has(p.id) || spot(l, p.id)).map(p => ({ p, g, l })); };
   const left = (x, D, T) => active(D, T).filter(p => !full(x, p.id)).map(p => ({ p, x }));
 
-  // 휴대폰에 뜨는 글
-  const more = w => w[0].t + (w.length > 1 ? ` 외 ${w.length - 1}개` : ''), info = a => a.filter(Boolean).join(' · ');
-  const MSG = {
-    open: (x, T) => ({ title: '참석 투표가 열렸어요', body: `${more(x.w)} · ${until(x.w[0].z, T)}`, url: '/#team-game', tag: 'vote' }),
-    vote: (x, T) => ({ title: '투표 답이 남았어요', body: `${more(x.w)} · ${until(x.w[0].z, T)}`, url: '/#team-game', tag: 'vote' }),
-    due: x => { const ks = [...new Set(x.w.map(y => y.k))]; return { title: ks.length > 1 || ks[0] === '기타' ? '아직 입금 전인 돈이 있어요' : `${ks[0]}${ks[0] === '벌금' ? '이' : '가'} 아직 입금 전이에요`, body: [...dueLines(x.w), '이미 보냈다면 총무에게 알려 주세요.'].join('\n'), url: '/#team-due', tag: ks.length > 1 ? 'due' : 'due-' + ks[0] }; },
-    eve: x => ({ title: '내일 경기가 있어요', body: x.w.map(({ g, l }) => info([`${g.t || ''} ${g.opp}전`.trim(), g.place, l && (spot(l, x.p.id) || '대기 선수')])).join('\n'), url: '/#team-game', tag: 'eve' }),
-    line: x => ({ title: `${md(x.g.d)} ${x.g.opp}전 라인업`, body: spot(x.l, x.p.id) ? `${spot(x.l, x.p.id)}로 나가요.` : '이번에는 대기 선수예요.', url: '/#team-game', tag: 'line' }),
-    poll: (x, T) => ({ title: `새 투표: ${x.x.t}`, body: info([x.x.d && md(x.x.d) + (x.x.tm ? ' ' + x.x.tm : ''), x.x.pl, until(x.x.z, T)]), url: '/#team-game', tag: 'poll-' + x.x.id }),
-    // c: { kind: 'move' 또는 'drop', g: 지금(취소면 없앤) 경기, was: 바꾸기 전 }
-    game: c => { const { g, was } = c, t = `${md((was || g).d)} ${g.opp}전`; return c.kind === 'drop' ? { title: `${t} 경기가 취소됐어요`, body: info([`${md(g.d)} ${g.t || ''}`.trim(), g.place]), url: '/#team-cal', tag: 'game' } : { title: `${t} 일정이 바뀌었어요`, body: [was.d !== g.d && `날짜 ${md(was.d)} → ${md(g.d)}`, was.t !== g.t && `시간 ${was.t || '미정'} → ${g.t || '미정'}`, was.place !== g.place && `구장 ${was.place || '미정'} → ${g.place || '미정'}`].filter(Boolean).join(', '), url: '/#team-cal', tag: 'game' }; },
-    // 운영진이 직접 쓴 글. 안 낸 사람에게 보낼 때는 저마다 자기가 낼 돈을 아래에 붙인다
-    note: (x, c) => ({ title: c.t || '러버덕스 공지', body: [c.b, ...(x.w ? dueLines(x.w) : [])].filter(Boolean).join('\n'), url: x.w ? '/#team-due' : '/#team-game', tag: 'note' }),
-    join: () => ({ title: '가입이 승인됐어요', body: '이제 투표, 라인업, 기록을 볼 수 있어요.', url: '/#team-game', tag: 'join' })
+  // ---- 휴대폰에 뜨는 글 ----
+  // 처음 문구. 운영진이 고친 것은 base/notify의 msg에 있다. 위 다섯은 자동, 아래는 직접 보낼 때 채워 주는 글
+  const DUE = '{낼 돈}\n이미 보냈다면 총무에게 알려 주세요.';
+  const TPL = {
+    open: { t: '참석 투표가 열렸어요', b: '{투표} · {마감}' }, vote: { t: '투표 답이 남았어요', b: '{투표} · {마감}' }, eve: { t: '내일 경기가 있어요', b: '{경기}' }, due: { t: '아직 입금 전인 돈이 있어요', b: DUE }, join: { t: '가입이 승인됐어요', b: '이제 투표, 라인업, 기록을 볼 수 있어요.' },
+    free: { t: '러버덕스 공지', b: '' }, m: { t: '회비가 아직 입금 전이에요', b: DUE }, l: { t: '리그비가 아직 입금 전이에요', b: DUE }, f: { t: '벌금이 아직 입금 전이에요', b: DUE }, e: { t: '아직 입금 전인 돈이 있어요', b: DUE },
+    nudge: { t: '투표 답이 남았어요', b: '{투표} · {마감}' }, line: { t: '{경기} 라인업', b: '이번 경기는 {내 자리}예요.' }, poll: { t: '새 투표: {투표}', b: '{안내}\n{마감}' }
   };
-  // 직접 쓴 글을 받을 사람: [{ p, w? }]. to는 all 모두, none 투표 답 없는 사람, g:경기 참석자, d:종류 안 낸 사람, pick 직접 고른 사람(ids)
-  function group(D, T, to, ids) {
-    const [k, v] = String(to || '').split(':');
-    return k === 'all' ? active(D, T).map(p => ({ p })) : k === 'none' ? unanswered(D, T).map(({ p }) => ({ p })) : k === 'g' ? coming(D, { id: v }).map(p => ({ p })) : k === 'd' ? onlyDue(owes(D.dues, people(D), T), v) : k === 'pick' ? people(D).filter(p => (ids || []).includes(p.id)).map(p => ({ p })) : [];
+  // 사람마다 달라지는 칸. 글에 {이름}처럼 적으면 보낼 때 채워진다
+  const D1 = ['이름', '낼 돈', '합계'], V1 = ['이름', '투표', '마감'], TOK = { open: V1, vote: V1, eve: ['이름', '경기', '내 자리'], due: D1, join: ['이름'], free: ['이름'], m: D1, l: D1, f: D1, e: D1, nudge: V1, line: ['이름', '경기', '내 자리'], poll: ['이름', '투표', '안내', '마감'] };
+  const RE = /\{([^{}\n]{1,12})\}/g, TMAX = 40, BMAX = 200;
+  // 채울 값이 하나도 없는 줄은 뺀다(예: 라인업이 아직 없을 때의 "자리: {내 자리}")
+  const fill = (s, v) => String(s || '').split('\n').map(l => { let had = 0, got = 0; const r = l.replace(RE, (m, k) => k in v ? (had++, v[k] && got++, v[k] || '') : m); return had && !got ? null : r; }).filter(l => l !== null).join('\n').trim();
+  // 그 알림에서 쓸 수 없는 칸을 적었으면 알려 준다
+  const wrong = (k, s) => [...String(s || '').matchAll(RE)].map(m => m[1]).filter(x => !TOK[k].includes(x));
+  const more = w => w[0].t + (w.length > 1 ? ` 외 ${w.length - 1}개` : ''), info = a => a.filter(Boolean).join(' · ');
+  const VAR = {
+    vote: (x, T) => ({ 이름: x.p.name, 투표: more(x.w), 마감: until(x.w[0].z, T) }),
+    due: x => ({ 이름: x.p.name, '낼 돈': dueLines(x.w).join('\n'), 합계: won(x.amt) }),
+    eve: x => ({ 이름: x.p.name, 경기: x.w.map(({ g, l }) => info([`${g.t || ''} ${g.opp}전`.trim(), g.place, l && (spot(l, x.p.id) || '대기 선수')])).join('\n'), '내 자리': x.w.map(({ l }) => l && (spot(l, x.p.id) || '대기 선수')).filter(Boolean)[0] || '' }),
+    line: x => ({ 이름: x.p.name, 경기: `${md(x.g.d)} ${x.g.opp}전`, '내 자리': spot(x.l, x.p.id) || '대기 선수' }),
+    poll: (x, T) => ({ 이름: x.p.name, 투표: x.x.t, 안내: info([x.x.d && md(x.x.d) + (x.x.tm ? ' ' + x.x.tm : ''), x.x.pl]), 마감: until(x.x.z, T) }),
+    free: x => ({ 이름: x.p.name })
+  };
+  const build = (m, v, url, tag) => ({ title: fill(m.t, v).replace(/\n/g, ' ').slice(0, 60) || TPL.free.t, body: fill(m.b, v).slice(0, 300), url, tag });
+  const AUTO = { open: ['vote', '/#team-game', 'vote'], vote: ['vote', '/#team-game', 'vote'], eve: ['eve', '/#team-game', 'eve'], due: ['due', '/#team-due', 'due'], join: ['free', '/#team-game', 'join'] };
+  const auto = (k, x, T, R) => build(R.msg[k] || TPL[k], VAR[AUTO[k][0]](x, T), AUTO[k][1], AUTO[k][2]);
+
+  // 직접 보내는 알림 하나. src: '' 자유롭게 쓰기, vote 투표 재촉, due:m 처럼 돈 종류나 항목, line:경기, poll:투표
+  // 돌려주는 것: { key 처음 문구 이름, who: [{ p, v 그 사람의 칸 }], url, tag }. 지금 보낼 수 없는 것이면 null
+  function context(D, T, src) {
+    const [k, id] = String(src || '').split(':'), put = (key, a, f, url = '/#team-game') => ({ key, url, tag: k ? k + '-' + (id || '') : 'note', who: a.map(x => ({ p: x.p, v: VAR[f](x, T) })) });
+    if (!k) return put('free', people(D).map(p => ({ p })), 'free');
+    if (k === 'vote') return put('nudge', unanswered(D, T), 'vote');
+    if (k === 'due' && id) return put(KIND[id] ? id : codeOf(id, D.dues[id]), onlyDue(owes(D.dues, people(D), T), id), 'due', '/#team-due');
+    if (k === 'line') { const g = D.games[id], l = D.lineups[id]; return g && l && plays(g) && g.d >= T ? put('line', lined(D, { ...g, id }, l), 'line') : null; }
+    if (k === 'poll') { const x = D.polls[id]; return x && !x.end && x.z >= T ? put('poll', left({ ...x, id }, D, T), 'poll') : null; }
+    return null;
   }
+  // 경기를 고치거나 지웠을 때 채워 주는 글. c: { kind: 'move' 또는 'drop', g: 지금(취소면 없앤) 경기, was: 바꾸기 전 }
+  const gameTpl = ({ kind, g, was }) => { const t = `${md((was || g).d)} ${g.opp}전`; return kind === 'drop' ? { t: `${t} 경기가 취소됐어요`, b: info([`${md(g.d)} ${g.t || ''}`.trim(), g.place]) } : { t: `${t} 일정이 바뀌었어요`, b: [was.d !== g.d && `날짜 ${md(was.d)} → ${md(g.d)}`, was.t !== g.t && `시간 ${was.t || '미정'} → ${g.t || '미정'}`, was.place !== g.place && `구장 ${was.place || '미정'} → ${g.place || '미정'}`].filter(Boolean).join('\n') }; };
   const changed = (a, b) => ['d', 't', 'place'].some(k => (a[k] || '') !== (b[k] || ''));
 
-  // 본인이 받을지 고르는 세 종류. 승인 알림은 고르지 않고 늘 보낸다
-  const PREF = { open: 'vote', vote: 'vote', poll: 'vote', due: 'due', eve: 'game', line: 'game', game: 'game' };
+  // 본인이 받을지 고르는 세 종류: vote 투표, game 경기, due 회비. 직접 쓴 글과 승인 알림은 고르지 않고 늘 보낸다
+  const PREF = { open: 'vote', vote: 'vote', eve: 'game', due: 'due' }, prefOf = src => ({ vote: 'vote', poll: 'vote', due: 'due', line: 'game' })[String(src || '').split(':')[0]];
   // 자동 알림 설정은 base/notify. vote: 보낼 날('12'는 마감 전날과 당일, 빈 글자면 안 보냄), due: 매달 며칠(0이면 안 보냄), vh와 dh: 보낼 시각(8~21시)
-  // oh: 투표가 열린 날 시각, eh: 경기 전날 시각. 이 둘은 0이면 안 보냄
+  // oh: 투표가 열린 날 시각, eh: 경기 전날 시각. 이 둘은 0이면 안 보냄. dk: 매달 알릴 돈 종류(처음에는 회비만), msg: 고친 문구
   const HOURS = Array.from({ length: 14 }, (_, i) => i + 8), hour = (h, d) => HOURS.includes(+h) ? +h : d, zero = (h, d) => h === 0 ? 0 : hour(h, d), WHEN = { 12: '마감 전날과 당일', 1: '마감 전날만', 2: '마감 당일만', '': '안 보냄' };
-  const rules = s => ({ oh: zero(s?.oh, 9), vote: s?.vote === false ? '' : typeof s?.vote === 'string' && s.vote in WHEN ? s.vote : '12', vh: hour(s?.vh, 19), eh: zero(s?.eh, 19), due: s?.due ?? 25, dh: hour(s?.dh, 19) });
+  const rules = s => ({ oh: zero(s?.oh, 9), vote: s?.vote === false ? '' : typeof s?.vote === 'string' && s.vote in WHEN ? s.vote : '12', vh: hour(s?.vh, 19), eh: zero(s?.eh, 19), due: s?.due ?? 25, dh: hour(s?.dh, 19), dk: typeof s?.dk === 'string' && /^[mlfe]{0,4}$/.test(s.dk) ? s.dk : 'm', msg: Object.fromEntries(Object.keys(TPL).filter(k => typeof s?.msg?.[k]?.t === 'string' && typeof s.msg[k].b === 'string').map(k => [k, { t: s.msg[k].t.slice(0, TMAX), b: s.msg[k].b.slice(0, BMAX) }])) });
   const hsay = h => `${h < 12 ? '오전' : h === 12 ? '낮' : '오후'} ${h > 12 ? h - 12 : h}시대`;
-  const N = { kst, plus, md, autoWin, win, resting, ans, full, duesOf, owes, people, active, plays, openGames, openPolls, unanswered, near, fresh, eve, lined, left, spot, changed, KIND, onlyDue, group, MSG, PREF, rules, HOURS, WHEN, hsay };
+  const N = { kst, plus, md, autoWin, win, resting, ans, full, duesOf, owes, people, active, plays, openGames, openPolls, unanswered, near, fresh, eve, lined, left, spot, changed, KIND, onlyDue, TPL, TOK, TMAX, BMAX, fill, wrong, build, auto, context, gameTpl, PREF, prefOf, rules, HOURS, WHEN, hsay };
   if (typeof module !== 'undefined' && module.exports) module.exports = N; else root.Notify = N;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -277,7 +277,7 @@ function pstaff(x) {
   const sum1 = [x.att && `${W.yes} ${t.yes.length}명`, ptop(t).length > 0 && `1위 ${ptop(t).map(o => o.t).join(', ')}`, `답 안 한 사람 ${t.left.length}명`].filter(Boolean).join(' · ');
   if (S.pv !== x.id) return h`<button class="pl1" data-a="popen" data-v="${x.id}" id="pl_${x.id}"><span><b>${x.t}</b><small>${pkn(x)} · ${pdue(x)}</small></span><span><small>${sum1}</small></span></button>`;
   return h`<section class="pl" id="pl_${x.id}">${phead(x)}${x.att && h`<div class="cnt">${[['yes', W.yes], ['no', W.no], ['maybe', W.maybe], ['left', '답 남음']].map(([k, w]) => h`<div><b class="big">${t[k].length}</b>${w}</div>`)}</div>`}${pres(x, t)}
-  <div class="row"><button class="${on ? 'pri' : ''}" data-a="msg" data-v="pask" data-p="${x.id}" ${on ? '' : 'disabled'}>투표 요청 문구</button>${on && nbtn('poll', x.id, '알림 보내기')}<button class="${on ? '' : 'pri'}" data-a="msg" data-v="pres" data-p="${x.id}">결과 문구</button></div>
+  <div class="row"><button class="${on ? 'pri' : ''}" data-a="msg" data-v="pask" data-p="${x.id}" ${on ? '' : 'disabled'}>투표 요청 문구</button>${on && nbtn('poll:' + x.id)}<button class="${on ? '' : 'pri'}" data-a="msg" data-v="pres" data-p="${x.id}">결과 문구</button></div>
   ${fold('pn_' + x.id, '누가 어떻게 답했나', pnames(x, t))}
   ${fold('pd_' + x.id, '대신 답하기', h`<div class="stk" style="padding-top:8px"><p class="sub">카톡이나 말로 들은 답을 넣을 때 써요. 이름을 누르고 답을 고르세요.</p><div class="vg">${restLast(players(), ym0()).map(p => { const a = ans(x, p.id), z = !psay(x, a) && resting(p, ym0()); return h`<button class="${a.v || (a.c.length ? 'yes' : z ? 'zz' : '')} ${sel === p.id ? 'sel' : ''}" data-a="pwho" data-v="${x.id}|${p.id}">${p.name}<small>${psay(x, a) || (z ? '휴면' : '-')}</small></button>`; })}</div>${sel && h`<div class="cardx"><h3>${pn(sel)} 님의 답</h3>${pask(x, sel, t)}${psay(x, ans(x, sel)) && h`<button data-a="pnone" data-v="${x.id}" data-p="${sel}">답 지우기</button>`}</div>`}</div>`)}
   <div class="row"><button data-a="pstop" data-v="${x.id}">${on ? '지금 마감' : '다시 열기'}</button><button data-a="pform" data-v="${x.id}">고치기</button>${x.att && t.yes.length > 0 && h`<button data-a="pbill" data-v="${x.id}">${bill ? '걷을 돈 보기' : S.arm === 'b' + x.id ? `한 번 더 누르면 ${t.yes.length}명에게 만들어요` : '걷을 돈 만들기'}</button>`}<button data-a="pdel" data-v="${x.id}">${S.arm === 'x' + x.id ? '한 번 더 누르면 답까지 삭제' : '삭제'}</button><button data-a="popen" data-v="">접기</button></div></section>`;
@@ -315,11 +315,11 @@ const nbar = (say = '투표, 회비, 경기 소식을 휴대폰으로 알려 드
 const nmine = () => { const s = Push.st(); return ME.p && s ? h`<button class="pl1" style="margin-top:24px;max-width:560px" data-a="tab" data-v="ntf"><span><b>휴대폰 알림</b><small>${s === 'on' ? '이 기기에서 켜져 있어요' : '이 기기에서 꺼져 있어요'}</small></span><span>설정</span></button>` : ''; };
 // 내가 받는 종류와 켠 사람은 서버에만 있다
 async function nload() { const one = (o, f) => Push.call(o).then(f, e => f({ err: e.message })); await Promise.all([one({ do: 'me' }, x => S.np = x), isStaff() && one({ do: 'who' }, x => S.nt = x)]); paint(true); }
-// 직접 보내는 단추. 그 일을 한 자리와 알림 메뉴 양쪽에 쓴다
-const nkey = (k, id) => 'n' + k + (id || ''), nbtn = (k, id, label = '알림 보내기', pri, off) => h`<button class="${pri ? 'pri' : ''}" data-a="nsend" data-v="${k}" data-p="${id || ''}" ${S.nw || off ? 'disabled' : ''}>${S.arm === nkey(k, id) ? '한 번 더 누르면 보내요' : label}</button>`;
-const ntime = x => { const d = new Date(x.at); return `${md(Notify.kst(x.at))} ${p2(d.getHours())}:${p2(d.getMinutes())}`; }, nlast = (k, id = '') => { const x = (S.nt?.sent || []).find(y => y.k === k && !y.auto && (y.id || '') === id); return x && `${ntime(x)}에 ${x.to.length}명에게 보냈어요.`; };
+// 그 일을 한 자리에 두는 단추. 누르면 받는 사람과 글을 채운 쓰기 칸이 열리고, 거기서 고쳐서 보낸다
+const nbtn = (src, label = '알림 쓰기') => h`<button data-a="nopen" data-v="${src}">${label}</button>`;
+const ntime = x => { const d = new Date(x.at); return `${md(Notify.kst(x.at))} ${p2(d.getHours())}:${p2(d.getMinutes())}`; }, nlast = src => { const x = (S.nt?.sent || []).find(y => y.k === 'note' && (y.src || '') === src); return x ? `${ntime(x)}에 ${x.to.length}명에게 보냈어요.` : ''; };
 // 경기를 고치거나 지운 바로 그 자리에서 알릴지 묻는다
-const nask = () => S.ask && isStaff() && (m => h`<div class="alarm ask"><p>팀원에게 알릴까요?</p><b>${m.title}</b><span>${m.body}</span><div class="row"><button class="pri" data-a="nasky" ${S.nw ? 'disabled' : ''}>${S.nw ? '보내는 중' : '알림 보내기'}</button><button data-a="naskn">안 보내기</button></div></div>`)(Notify.MSG.game(S.ask.c));
+const nask = () => S.ask && isStaff() && (m => h`<div class="alarm ask"><p>팀원에게 알릴까요?</p><b>${m.t}</b><span>${m.b}</span><div class="row"><button class="pri" data-a="nasky">알림 쓰기</button><button data-a="naskn">안 보내기</button></div></div>`)(Notify.gameTpl(S.ask));
 
 /* 알림 메뉴(위쪽 종 모양). 팀원은 내 알림만, 운영진은 아래에 보내는 규칙도 나온다 */
 function vSet() {
@@ -328,49 +328,55 @@ function vSet() {
   return h`<div class="nset"><section class="stk"><h2>내 알림</h2>${!ME.p ? h`<p class="warn">선수단과 연결되면 알림을 켤 수 있어요. 운영진에게 이름 연결을 부탁해 주세요.</p>` : h`<div>
   <div class="ntr"><div><b>이 기기</b><small>${{ on: '켜져 있어요', off: '꺼져 있어요', deny: '막혀 있어요', '': '확인하는 중이에요' }[s] || '여기서는 켤 수 없어요'}</small></div>${s === 'on' ? h`<button data-a="ntest" ${S.nw ? 'disabled' : ''}>시험 알림</button><button data-a="noff">${S.arm === 'noff' ? '한 번 더 누르면 꺼져요' : '끄기'}</button>` : s === 'off' && h`<button class="pri" data-a="non" ${S.nw ? 'disabled' : ''}>${S.nw ? '켜는 중' : '알림 켜기'}</button>`}</div>
   ${!['on', 'off', ''].includes(s) && h`<div class="cardx ntf" style="border:0;margin:10px 0">${howOn()}</div>`}
-  ${R && h`${one('vote', '투표', [R.oh && `열린 날 ${at(R.oh)}`, R.vote && `${Notify.WHEN[R.vote].replace('만', '')} ${at(R.vh)}`])}${one('game', '경기', [R.eh && `경기 전날 ${at(R.eh)}`, '라인업과 일정 변경'])}${one('due', '회비', [R.due && `매달 ${R.due}일 ${at(R.dh)}`])}`}</div>
-  ${n.err && h`<p class="warn">알림 서버에 연결하지 못했어요. (${n.err})</p>`}<p class="sub">이미 답한 투표나 낸 돈은 알리지 않아요. 운영진이 직접 쓴 글은 늘 와요.</p>`}</section>${isStaff() && vRules(R)}</div>`;
+  ${R && h`${one('vote', '투표', [R.oh && `열린 날 ${at(R.oh)}`, R.vote && `${Notify.WHEN[R.vote].replace('만', '')} ${at(R.vh)}`])}${one('game', '경기', [R.eh && `경기 전날 ${at(R.eh)}`, '라인업'])}${one('due', '회비', [R.due && R.dk && `매달 ${R.due}일 ${at(R.dh)}`])}`}</div>
+  ${n.err && h`<p class="warn">알림 서버에 연결하지 못했어요. (${n.err})</p>`}<p class="sub">이미 답한 투표나 낸 돈은 알리지 않아요. 일정 변경이나 공지처럼 운영진이 직접 쓴 글은 늘 와요.</p>`}</section>${isStaff() && vRules(R)}</div>`;
 }
-// 직접 쓰는 글. 받는 사람을 고르고 제목과 내용을 적는다
-function ngroups() {
-  const T = today(), G = games().filter(g => Notify.plays(g) && g.d >= T), W = owes(), a = [['all', '모두']];
-  G.forEach(g => a.push(['g:' + g.id, `${md(g.d)}(${dow(g.d)}) ${g.opp}전 참석자`])); a.push(['none', '투표에 답하지 않은 사람']);
-  ['m', 'l', 'f', 'e'].forEach(k => Notify.onlyDue(W, k).length && a.push(['d:' + k, `${k === 'e' ? '기타 낼 돈' : Notify.KIND[k]} 안 낸 사람`])); return [...a, ['pick', '직접 고르기']];
+/* 운영진: 자동으로 보내는 알림의 때와 문구, 직접 보내는 알림 */
+const nrule = () => Notify.rules(D.base.notify), ntpl = k => nrule().msg[k] || Notify.TPL[k], nctx = src => Notify.context(D, today(), src);
+const KA = { open: '투표가 열린 날', vote: '투표 마감 전', eve: '경기 전날', due: '회비', join: '가입 승인' }, KN = { open: '투표 열림', vote: '투표 답 없음', eve: '경기 전날', due: '안 낸 돈', join: '가입 승인', note: '직접 보낸 알림' };
+// 미리보기에 채울 보기. 실제로 받을 사람이 있으면 그 사람의 내용을 쓴다
+function nsample(k) {
+  const g = games().find(x => Notify.plays(x) && x.d >= today()), me = D.players[ME.p]?.name || '홍길동', opp = g ? g.opp : '상대 팀';
+  return { 이름: me, 투표: `${g ? `${md(g.d)}(${dow(g.d)})` : '1/17(일)'} ${opp}전`, 마감: k === 'open' ? (z => `${md(z)}(${dow(z)}) 밤 마감`)(g ? win(g).z : '2027-01-13') : '내일 밤 마감', 안내: '1/23(토) 19:00', 경기: k === 'line' ? `${g ? `${md(g.d)}(${dow(g.d)})` : '1/17(일)'} ${opp}전` : `${g?.t || '10:00'} ${opp}전 · ${g?.place || '구장'} · 2번 타자 · 포수`, '내 자리': '2번 타자 · 포수', '낼 돈': `${+ym0().slice(5)}월 회비 20,000원`, 합계: '20,000원' };
 }
-const nto = () => Notify.group(D, today(), S.nto || 'all', S.nids), nnote = x => Notify.MSG.note(x || { p: {} }, { t: (S.f.nt || '').trim(), b: (S.f.nb || '').trim() });
-const npre = () => { const a = nto(), m = nnote(a[0]); return h`<b>${m.title}</b><span>${m.body || '내용을 적으면 여기에 보여요.'}</span>`; };
+const nfocus = ['nt', 'nb'];
+// 제목과 내용을 적는 칸. 자동 문구와 직접 보내는 글이 함께 쓴다
+const nkey = () => S.form.startsWith('tpl:') ? S.form.slice(4) : S.no?.key || 'free';
+const nfirst = () => S.form.startsWith('tpl:') ? { v: Object.fromEntries(Object.entries(nsample(nkey())).filter(([k]) => Notify.TOK[nkey()].includes(k))) } : nwho().find(x => S.no.ids.includes(x.p.id)) || { v: nsample(nkey()) };
+const npre = () => { const m = Notify.build({ t: S.f.nt || '', b: S.f.nb || '' }, nfirst().v, '', ''), bad = [...new Set([...Notify.wrong(nkey(), S.f.nt), ...Notify.wrong(nkey(), S.f.nb)])]; return h`<small>${nfirst().p ? `${nfirst().p.name} 님에게 이렇게 떠요` : '이렇게 떠요'}</small><b>${m.title}</b><span>${m.body}</span>${bad.length > 0 && h`<em class="warn">이 알림에서는 ${bad.map(x => `{${x}}`).join(', ')} 칸을 채울 수 없어요.</em>`}`; };
+const nedit = () => h`<label>제목<input id="nt" data-f="nt" maxlength="${Notify.TMAX}" value="${S.f.nt ?? ''}"></label><label>내용<textarea id="nb" data-f="nb" maxlength="${Notify.BMAX}">${S.f.nb ?? ''}</textarea></label>
+  <div class="ntk"><small>누르면 글에 들어가고, 보낼 때 사람마다 알맞게 채워져요</small><div class="poss">${Notify.TOK[nkey()].map(x => h`<button data-a="ntok" data-v="${x}">{${x}}</button>`)}</div></div><div class="npv" id="npv" aria-label="미리보기">${npre()}</div>`;
+
+// 직접 보내는 알림 하나를 정하는 칸. S.no: { src, key, ids 받는 사람, plan 예약인지, d, h, id 고치는 예약 }
+const nwho = () => nctx(S.no.src)?.who || [], ngoing = id => Object.values(D.votes).filter(v => v.g === id && v.v === 'yes').map(v => v.p);
+const nfor = src => { const [k, id] = src.split(':'); return !k ? '자유롭게 쓰기' : k === 'vote' ? '투표 재촉' : k === 'due' ? (Notify.KIND[id] ? (id === 'e' ? '기타 낼 돈' : Notify.KIND[id]) : /^\d{4}-\d\d$/.test(id) ? `${+id.slice(5)}월 회비` : D.dues[id]?.title || '낼 돈') : k === 'line' ? `라인업 · ${D.games[id] ? `${md(D.games[id].d)} ${D.games[id].opp}전` : '지운 경기'}` : `새 투표 · ${D.polls[id]?.t || '지운 투표'}`; };
 function nwrite(t) {
-  if (S.form !== 'note') return h`<div class="row"><button class="pri" data-a="nform">메시지 쓰기</button></div>`;
-  const a = nto(), go = a.filter(x => (t.on || []).includes(x.p.id)).length, to = S.nto || 'all', due = to.startsWith('d:');
-  return h`<div class="cardx nw"><h3>메시지 쓰기</h3><label>받는 사람<select id="nto" data-go="nto">${ngroups().map(([v, s]) => h`<option value="${v}" ${v === to ? 'selected' : ''}>${s}</option>`)}</select></label>
-  ${to === 'pick' && h`<div class="poss" role="group" aria-label="받는 사람 고르기">${players().map(p => h`<button data-a="npick" data-v="${p.id}" aria-pressed="${(S.nids || []).includes(p.id)}">${p.name}${(t.on || []).includes(p.id) ? '' : ' · 꺼짐'}</button>`)}</div>`}
-  <label>제목 (비우면 "러버덕스 공지")<input id="nt" data-f="nt" maxlength="30" value="${S.f.nt ?? ''}" placeholder="예: 집합 시간 안내"></label>
-  <label>내용<textarea id="nb" data-f="nb" maxlength="200" placeholder="예: 일요일 9시 20분까지 구장으로 와 주세요.">${S.f.nb ?? ''}</textarea></label>
-  ${due && h`<p class="sub">저마다 자기가 낼 돈이 글 아래에 붙어요. 아래는 ${a[0]?.p.name || '첫 번째'} 님에게 가는 모습이에요.</p>`}<div class="npv" id="npv" aria-label="미리보기">${npre()}</div>
-  <p class="sub">${a.length}명 중 알림을 켠 ${go}명에게 가요. 운영진이 직접 쓴 글은 받을 종류와 상관없이 가요.</p>
-  <div class="row sp"><button data-a="nform">닫기</button><button class="pri" data-a="nnote" ${go && !S.nw ? '' : 'disabled'}>${S.nw ? '보내는 중' : S.arm === 'nnote' ? '한 번 더 누르면 보내요' : `${go}명에게 보내기`}</button></div></div>`;
+  const o = S.no, W = nwho(), on = new Set(t.on || []), pf = Notify.prefOf(o.src), gets = p => on.has(p) && (!pf || (t[pf] || []).includes(p)), sel = W.filter(x => o.ids.includes(x.p.id)), go = sel.filter(x => gets(x.p.id)).length, late = o.d === today() ? Notify.HOURS.filter(x => x > new Date().getHours()) : Notify.HOURS;
+  return h`<div class="cardx nw"><div class="row sp"><h3>${nfor(o.src)}${o.id ? ' · 예약 고치기' : ''}</h3><button data-a="nclose">닫기</button></div>
+  <div><p><b>1. 받는 사람</b> ${sel.length}명 <span class="sub">${t.wait ? '' : `(알림을 켠 ${go}명에게 가요)`}</span></p><div class="poss" role="group" aria-label="받는 사람">${W.map(x => h`<button data-a="npick" data-v="${x.p.id}" aria-pressed="${o.ids.includes(x.p.id)}">${x.p.name}${t.wait || gets(x.p.id) ? '' : h` <small>꺼짐</small>`}</button>`)}</div>${W.length > 1 && h`<div class="row nsel"><button data-a="nall" data-v="all" ${sel.length === W.length ? 'disabled' : ''}>모두 고르기</button>${!o.src && games().filter(g => Notify.plays(g) && g.d >= today() && ngoing(g.id).length).slice(0, 3).map(g => h`<button data-a="nall" data-v="${g.id}">${md(g.d)} ${g.opp}전 참석자만</button>`)}<button data-a="nall" data-v="" ${sel.length ? '' : 'disabled'}>모두 빼기</button></div>`}${!W.length && h`<p class="sub">지금은 받을 사람이 없어요.</p>`}</div>
+  <p><b>2. 문구</b></p>${nedit()}
+  <div><p><b>3. 보낼 때</b></p><div class="seg" role="group" aria-label="보낼 때"><button data-a="nwhen" data-v="" aria-pressed="${!o.plan}">지금</button><button data-a="nwhen" data-v="1" aria-pressed="${!!o.plan}">예약</button></div>${o.plan && h`<div class="row pks"><input type="date" id="nd" data-go="nd" aria-label="보낼 날" min="${today()}" value="${o.d}"><select class="pk" id="nh" data-go="nh" aria-label="보낼 시각">${late.map(x => h`<option value="${x}" ${x === o.h ? 'selected' : ''}>${Notify.hsay(x)}</option>`)}</select></div><p class="sub">${late.length ? '고른 시각부터 한 시간 안에 나가요.' : '오늘은 보낼 수 있는 시각이 지났어요. 다른 날을 골라 주세요.'}${o.src.startsWith('due') ? ' 그사이 돈을 낸 사람은 빠져요.' : /^(vote|poll)/.test(o.src) ? ' 그사이 답한 사람은 빠져요.' : ''}</p>`}</div>
+  <div class="row sp">${o.src ? h`<button data-a="nkeep">다음에도 이 문구로</button>` : h`<span></span>`}<button class="pri" data-a="nsend" ${sel.length && !S.nw && !t.wait && (o.plan ? late.length : go) ? '' : 'disabled'}>${S.nw || t.wait ? '잠시만요' : o.plan ? (o.id ? '예약 고치기' : '예약하기') : S.arm === 'nsend' ? '한 번 더 누르면 보내요' : `${go}명에게 보내기`}</button></div></div>`;
 }
-// 운영진: 저절로 나가는 것과 직접 보내는 것, 켠 사람
 function vRules(R) {
-  const t = S.nt && (S.nt.on || S.nt.err) ? S.nt : { wait: 1 }, on = new Set(t.on || []), P = players(), act = P.filter(p => !resting(p, ym0())), no = act.filter(p => !on.has(p.id)), T = today();
+  const t = S.nt && (S.nt.on || S.nt.err) ? S.nt : { wait: 1 }, on = new Set(t.on || []), P = players(), act = P.filter(p => !resting(p, ym0())), no = act.filter(p => !on.has(p.id)), T = today(), W = owes();
   const sel = (k, name, opts, v) => h`<select class="pk" data-go="nset" data-p="${k}" id="ns_${k}" aria-label="${name}">${opts.map(([x, y]) => h`<option value="${x}" ${String(x) === String(v) ? 'selected' : ''}>${y}</option>`)}</select>`, hours = Notify.HOURS.map(x => [x, Notify.hsay(x)]), none = [0, '안 보냄'];
-  const auto = (t, s, ...x) => h`<div class="nr"><b>${t}</b><small>${s}</small><div class="row pks">${x}</div></div>`;
-  // 받을 사람 가운데 그 종류를 켠 사람 수
-  const hand = (k, id, name, people, empty) => { const go = people.filter(p => (t[Notify.PREF[k]] || []).includes(p)).length, was = nlast(k, id); return h`<div class="ntr"><div><b>${name}</b><small>${!people.length ? empty : t.wait ? `${people.length}명` : `${people.length}명 중 알림을 켠 ${go}명에게 가요.`}${was ? ' ' + was : ''}</small></div>${people.length > 0 && nbtn(k, id, '보내기', go, !go)}</div>`; };
-  const L = games().filter(g => Notify.plays(g) && g.d >= T && D.lineups[g.id]), O = pollsOn(), offs = p => [['vote', '투표'], ['game', '경기'], ['due', '회비']].filter(([k]) => t[k] && !t[k].includes(p.id)).map(x => x[1]).join('·'), KN = { open: '투표 열림', vote: '투표 답 없음', poll: '새 투표', due: '안 낸 돈', eve: '경기 전날', line: '라인업', game: '일정 변경', join: '가입 승인', note: '직접 쓴 글' };
-  return h`<section class="stk"><h2>자동으로 보내는 알림</h2><p class="sub">때가 정해진 것이에요. 바꾸면 팀 전체에 적용돼요.</p><div>
-  ${auto('투표가 열린 날', '아직 답하지 않은 사람에게', sel('oh', '투표 열림 알림 시각', [...hours, none], R.oh))}
-  ${auto('투표 마감 전', '아직 답하지 않은 사람에게. 모임·기타 투표도 함께', sel('vote', '투표 마감 알림을 보낼 날', ['12', '1', '2', ''].map(x => [x, Notify.WHEN[x]]), R.vote), R.vote && sel('vh', '투표 마감 알림 시각', hours, R.vh))}
-  ${auto('경기 전날', '참석하는 사람에게 시간, 구장, 자기 타순과 자리를', sel('eh', '경기 전날 알림 시각', [...hours, none], R.eh))}
-  ${auto('회비·리그비·벌금', '안 낸 사람에게', sel('due', '회비 알림을 보낼 날', [...Array.from({ length: 28 }, (_, i) => [i + 1, `매달 ${i + 1}일`]), none], R.due), R.due > 0 && sel('dh', '회비 알림 시각', hours, R.dh))}
-  <div class="nr"><b>가입 승인</b><small>승인하는 바로 그때 본인에게. 늘 켜져 있어요.</small></div></div></section>
-  <section class="stk"><h2>직접 보내는 알림</h2><p class="sub">상황을 보고 정하는 것이에요. 같은 알림은 10분에 한 번만 나가요.</p>${nwrite(t)}<div>
-  ${L.map(g => hand('line', g.id, `라인업 · ${md(g.d)} ${g.opp}전`, Notify.lined(D, g, D.lineups[g.id]).map(x => x.p.id), '참석한 사람이 없어요.'))}${!L.length && h`<div class="ntr"><div><b>라인업</b><small>라인업을 공개하면 여기와 라인업 화면에 단추가 나와요.</small></div></div>`}
-  ${O.map(x => hand('poll', x.id, `새 투표 · ${x.t}`, Notify.left(x, D, T).map(y => y.p.id), '모두 답했어요.'))}${!O.length && h`<div class="ntr"><div><b>새 모임·기타 투표</b><small>투표를 만들면 여기와 그 투표에 단추가 나와요.</small></div></div>`}
-  <div class="ntr"><div><b>경기 변경·취소</b><small>경기 날짜, 시간, 구장을 고치거나 경기를 삭제하면 바로 물어봐요.</small></div></div>
-  ${hand('vote', '', '투표 재촉', Notify.unanswered(D, T).map(x => x.p.id), '모두 답했거나 열린 투표가 없어요.')}${['m', 'l', 'f', 'e'].map(k => { const a = Notify.onlyDue(owes(), k).map(x => x.p.id); return (k !== 'e' || a.length > 0) && hand('due', k, `${k === 'e' ? '기타 낼 돈' : Notify.KIND[k]} 재촉`, a, `안 낸 ${Notify.KIND[k]}가 없어요.`.replace('벌금가', '벌금이')); })}</div></section>
+  // 자동 알림 하나: 누구에게, 언제, 무슨 문구로
+  const auto = (k, s, x, extra) => { const ex = Notify.build(ntpl(k), nsample(k), '', ''), ed = S.form === 'tpl:' + k; return h`<div class="nr"><b>${KA[k]}</b><small>${s}</small>${extra}${x && h`<div class="row pks">${x}</div>`}${ed ? h`<div class="cardx nw"><h3>${KA[k]} 알림 문구</h3>${nedit()}<div class="row sp"><button data-a="nclose">닫기</button><span class="row"><button data-a="nreset" data-v="${k}">처음 문구로</button><button class="pri" data-a="ntsave" data-v="${k}">저장</button></span></div></div>` : h`<div class="nq"><div><b>${ex.title}</b><span>${ex.body}</span></div><button data-a="ntpl" data-v="${k}">문구 고치기</button></div>`}</div>`; };
+  const L = games().filter(g => Notify.plays(g) && g.d >= T && D.lineups[g.id]), O = pollsOn(), owe = k => Notify.onlyDue(W, k).length, pre = (src, name, n) => h`<button data-a="nopen" data-v="${src}" ${n === 0 ? 'disabled' : ''}>${name}${n != null && h` <small>${n}명</small>`}</button>`;
+  const offs = p => [['vote', '투표'], ['game', '경기'], ['due', '회비']].filter(([k]) => t[k] && !t[k].includes(p.id)).map(x => x[1]).join('·'), plans = t.plans || [], open = S.form === 'note' && S.no;
+  return h`<section class="stk"><h2>자동으로 보내는 알림</h2><p class="sub">때가 되면 알아서 나가요. 때와 문구를 바꾸면 팀 전체에 적용돼요.</p><div>
+  ${auto('open', '아직 답하지 않은 사람에게', sel('oh', '투표 열림 알림 시각', [...hours, none], R.oh))}
+  ${auto('vote', '아직 답하지 않은 사람에게. 모임·기타 투표도 함께', [sel('vote', '투표 마감 알림을 보낼 날', ['12', '1', '2', ''].map(x => [x, Notify.WHEN[x]]), R.vote), R.vote && sel('vh', '투표 마감 알림 시각', hours, R.vh)])}
+  ${auto('eve', '참석하는 사람에게', sel('eh', '경기 전날 알림 시각', [...hours, none], R.eh))}
+  ${auto('due', '아래에서 고른 돈을 안 낸 사람에게', [sel('due', '회비 알림을 보낼 날', [...Array.from({ length: 28 }, (_, i) => [i + 1, `매달 ${i + 1}일`]), none], R.due), R.due > 0 && sel('dh', '회비 알림 시각', hours, R.dh)], R.due > 0 && h`<div class="poss" role="group" aria-label="자동으로 알릴 돈">${['m', 'l', 'f', 'e'].filter(k => k !== 'e' || bills().some(d => d.kind === '기타') || R.dk.includes('e')).map(k => h`<button data-a="ndk" data-v="${k}" aria-pressed="${R.dk.includes(k)}">${Notify.KIND[k]}</button>`)}</div>${!R.dk && h`<small>하나도 고르지 않아서 보내지 않아요.</small>`}`)}
+  ${auto('join', '승인하는 바로 그때 본인에게. 늘 켜져 있어요.')}</div></section>
+  <section class="stk" id="nhand"><h2>직접 보내는 알림</h2><p class="sub">보낼 때마다 받는 사람, 문구, 때를 하나씩 정해요. 무엇을 보낼지 고르면 아래에 글이 채워져요.</p>
+  <div class="poss npre">${pre('', '자유롭게 쓰기')}${pre('due:m', '회비', owe('m'))}${pre('due:l', '리그비', owe('l'))}${pre('due:f', '벌금', owe('f'))}${owe('e') > 0 && pre('due:e', '기타 낼 돈', owe('e'))}${pre('vote', '투표 재촉', Notify.unanswered(D, T).length)}${L.map(g => pre('line:' + g.id, `라인업 ${md(g.d)} ${g.opp}`))}${O.map(x => pre('poll:' + x.id, `새 투표 ${x.t}`, Notify.left(x, D, T).length))}</div>
+  ${open && nwrite(t)}
+  ${plans.length > 0 && h`<h3>예약한 알림 ${plans.length}개</h3><div class="chk uo">${plans.map(x => h`<div><span><b>${x.t || x.b}</b><small>${md(x.d)}(${dow(x.d)}) ${Notify.hsay(x.h)} · ${nfor(x.src)} · ${x.ids.length}명${x.d < T ? ' · 보내지 못했어요' : ''}</small></span><button data-a="nplan" data-v="${x.id}">고치기</button><button data-a="nunplan" data-v="${x.id}">${S.arm === 'u' + x.id ? '한 번 더 누르면 취소' : '취소'}</button></div>`)}</div>`}</section>
   <section class="stk"><h2>알림을 켠 사람 ${t.wait || t.err ? '' : act.length - no.length + '명'}</h2>${t.err ? h`<p class="warn">불러오지 못했어요. (${t.err})</p>` : t.wait ? h`<p class="sub">불러오는 중이에요.</p>` : h`${on.size > 0 && h`<p>${P.filter(p => on.has(p.id)).map(p => p.name + (offs(p) ? `(${offs(p)} 안 받음)` : '')).join(', ')}</p>`}${no.length > 0 && h`<p class="sub"><b>아직 안 켠 사람</b> ${no.map(p => p.name).join(', ')}</p>`}<div class="row"><button data-a="msg" data-v="ntf">알림 켜기 안내 문구</button></div>`}</section>
-  ${t.sent?.length > 0 && h`<section class="stk"><h2>최근에 보낸 알림</h2><div class="chk uo">${t.sent.slice(0, 10).map(x => h`<div><span><b>${x.t || KN[x.k] || '알림'}</b><small>${ntime(x)} · ${x.to.length}명 · ${x.auto ? '자동' : '직접 보냄'}${x.off.length ? ` · 못 받은 ${x.off.length}명` : ''}</small></span></div>`)}</div></section>`}`;
+  ${t.sent?.length > 0 && h`<section class="stk"><h2>최근에 보낸 알림</h2><div class="chk uo">${t.sent.slice(0, 10).map(x => h`<div><span><b>${x.t || KN[x.k] || '알림'}</b><small>${ntime(x)} · ${x.to.length}명 · ${x.auto ? '자동' : x.plan ? '예약' : '직접 보냄'}${x.off.length ? ` · 못 받은 ${x.off.length}명` : ''}</small></span></div>`)}</div></section>`}`;
 }
 
 /* ---------- 팀원: 경기 ---------- */
@@ -428,7 +434,7 @@ function vLine() {
   <div class="stk lo"><h2>타순</h2><div class="ord">${d.order.map((p, i) => h`<div><b class="n big">${i + 1}</b><span>${pn(p)} · ${KP[posOf(d, p)]}<small>${info(p)}</small></span><button data-a="up" data-v="${p}" aria-label="${pn(p)} 위로" ${i ? '' : 'disabled'}>▲</button><button data-a="dn" data-v="${p}" aria-label="${pn(p)} 아래로" ${i < d.order.length - 1 ? '' : 'disabled'}>▼</button></div>`)}${d.order.length === 0 && h`<div class="emp0">자리에 선수를 넣으면 타순이 생겨요.</div>`}</div></div>
   <div class="stk lm"><label>작전 메모 (공개하면 팀원에게도 보여요)<textarea id="lmemo" data-f="lmemo">${S.f.lmemo ?? d.memo}</textarea></label>${S.f.lmemo != null && S.f.lmemo !== d.memo && h`<button data-a="lmemo">메모 저장</button>`}
   <p class="${live ? 'good' : 'sub'}">${live ? '지금 보이는 라인업이 팀원에게 공개돼 있어요.' : pub ? '공개된 라인업과 달라요. 다시 공개해야 팀원에게 반영돼요.' : '아직 팀원에게 공개하지 않았어요.'}</p>
-  <div class="row"><button class="pri grow" data-a="pub" ${on.length < need || live ? 'disabled' : ''}>확정하고 공개</button><button class="grow" data-a="msg" data-v="line" ${on.length < need ? 'disabled' : ''}>공지 문구</button></div>${live && g.d >= today() && h`<div class="row">${nbtn('line', g.id, '참석자에게 라인업 알림 보내기')}</div><p class="sub">${nlast('line', g.id) || '저마다 자기 타순과 자리가 떠요.'}</p>`}
+  <div class="row"><button class="pri grow" data-a="pub" ${on.length < need || live ? 'disabled' : ''}>확정하고 공개</button><button class="grow" data-a="msg" data-v="line" ${on.length < need ? 'disabled' : ''}>공지 문구</button></div>${live && g.d >= today() && h`<div class="row">${nbtn('line:' + g.id, '라인업 알림 쓰기')}</div><p class="sub">${nlast('line:' + g.id) || '참석자마다 자기 타순과 자리가 들어가요.'}</p>`}
   <details><summary class="sub">자동 초안 기준</summary><p class="sub">출루율과 사사구를 뺀 인플레이%를 더한 점수가 높은 선수를 뛰어 본 포지션에 배치해요. 타석이 적은 선수는 팀 평균 10타석을 섞어 과대평가를 줄여요. 1번은 출루율, 4번은 장타율이 가장 높은 선수예요. 선수단에서 부상이나 휴식으로 표시한 선수는 빼요.</p></details></div></div>`;
 }
 
@@ -789,7 +795,7 @@ function vBills() {
   return h`${top}${B.length > 1 && h`<select id="bl" data-go="bl" aria-label="걷는 돈">${B.map(x => h`<option value="${x.id}" ${x.id === d.id ? 'selected' : ''}>${x.title}${x.amount > 0 ? billOf(x).n.length ? ` (미입금 ${billOf(x).n.length}명)` : ' (완료)' : ''}</option>`)}</select>`}<div class="cardx"><h3>${d.title}</h3><label>1인 금액<div class="row" style="flex-wrap:nowrap"><input type="number" inputmode="numeric" id="camt" data-f="camt" value="${S.f.camt ?? (d.amount || '')}"><button data-a="camt" data-v="${d.id}">저장</button></div></label>
   ${d.amount > 0 ? h`<p><b>입금 ${c.y.length}명</b> · 미입금 ${c.n.length}명${c.x.length ? ` · 면제 ${c.x.length}명` : ''}</p><p>걷힌 돈 <b>${won(got(d))}</b> / 걷을 돈 ${won((c.y.length + c.n.length) * d.amount)}</p>` : h`<p class="warn">1인 금액을 저장하면 입금을 표시할 수 있어요.</p>`}</div>
   <div class="dues">${ed ? players().map(p => { const on = d.who.includes(p.id); return h`<button class="${on ? 'y' : ''}" data-a="cwho" data-v="${p.id}" data-p="${d.id}" aria-pressed="${on}">${p.name}<small>${on ? '대상' : '빠짐'}</small></button>`; }) : players().filter(p => d.who.includes(p.id)).map(p => { const v = d.paid?.[p.id]; return h`<button class="${v || ''}" data-a="paid" data-v="${p.id}" data-p="${d.id}">${p.name}<small>${PAY[v || 'n']}</small></button>`; })}</div>
-  <p class="sub">${ed ? '누르면 대상에 넣거나 빼요. 이미 입금으로 표시한 사람은 뺄 수 없어요.' : '누를 때마다 미입금, 입금, 면제 순으로 바뀌어요.'}</p><div class="row"><button data-a="form" data-v="${ed ? '' : 'who'}" class="${ed ? 'pri' : ''}">${ed ? '다 골랐어요' : '대상 고치기'}</button>${!ed && [h`<button data-a="msg" data-v="bill" data-p="${d.id}" ${c.n.length && d.amount > 0 ? '' : 'disabled'}>안내 문구</button>`, c.n.length > 0 && d.amount > 0 && nbtn('due', d.id, '알림 보내기'), h`<button data-a="cdel" data-v="${d.id}">${S.arm === d.id ? '한 번 더 누르면 삭제' : '삭제'}</button>`]}</div>${all}`;
+  <p class="sub">${ed ? '누르면 대상에 넣거나 빼요. 이미 입금으로 표시한 사람은 뺄 수 없어요.' : '누를 때마다 미입금, 입금, 면제 순으로 바뀌어요.'}</p><div class="row"><button data-a="form" data-v="${ed ? '' : 'who'}" class="${ed ? 'pri' : ''}">${ed ? '다 골랐어요' : '대상 고치기'}</button>${!ed && [h`<button data-a="msg" data-v="bill" data-p="${d.id}" ${c.n.length && d.amount > 0 ? '' : 'disabled'}>안내 문구</button>`, c.n.length > 0 && d.amount > 0 && nbtn('due:' + d.id), h`<button data-a="cdel" data-v="${d.id}">${S.arm === d.id ? '한 번 더 누르면 삭제' : '삭제'}</button>`]}</div>${all}`;
 }
 
 /* ---------- 기존 현황 넣기: 총무가 쓰던 표를 옮긴 파일(이름으로 적혀 있다) ---------- */
@@ -872,7 +878,7 @@ function vMoney() {
   <div class="cardx"><button data-a="bank">통장 거래내역 넣기</button><p class="sub">${bk ? h`${yd(bk.last)} 거래까지 넣었고, 그때 통장 잔액은 ${won(bk.bal)}이에요. ${bk.bal === all ? '앱의 남은 돈과 같아요.' : `앱의 남은 돈과 ${won(Math.abs(bk.bal - all))} 차이 나요.`}` : '카카오뱅크에서 받은 엑셀을 고르면 회비와 장부가 자동으로 채워져요.'}</p><button data-a="sheet">${bk?.closed ? '기존 현황 다시 넣기' : '기존 현황 넣기'}</button>${!bk?.closed && h`<p class="sub">쓰던 회비 현황표를 옮긴 파일이 있으면 통장보다 먼저 넣어 주세요.</p>`}</div>
   <h2>월 회비</h2><div class="f2"><label>달<input type="month" id="ym" data-f="ym" value="${ym}"></label><label>1인 금액<div class="row" style="flex-wrap:nowrap"><input type="number" inputmode="numeric" id="due" data-f="due" value="${S.f.due ?? (du.amount || '')}" placeholder="예: 20000"><button data-a="due" data-v="${ym}">저장</button></div></label></div>
   <p><b>납부 ${paid.length}명</b> · 미납 ${owe.length}명${fr.length ? ` · 면제 ${fr.length}명` : ''}${zz.length ? ` · 휴면 ${zz.length}명` : ''}</p>${du.amount ? h`<p>걷힌 돈 <b>${won(paid.length * du.amount)}</b> / 걷을 돈 ${won((paid.length + owe.length) * du.amount)}</p>` : h`<p class="warn">1인 금액을 저장해야 납부를 표시하고 합계를 계산할 수 있어요.</p>`}
-  <div class="dues">${P.map(p => { const v = du.paid?.[p.id], z = !v && resting(p, ym); return h`<button class="${v || (z ? 'zz' : '')}" data-a="paid" data-v="${p.id}" data-p="${ym}">${p.name}<small>${v === 'y' ? '납부' : v === 'x' ? '면제' : z ? '휴면' : '미납'}</small></button>`; })}</div><p class="sub">누를 때마다 미납, 납부, 면제 순으로 바뀌어요. 휴면 회원은 자동으로 빠져요. 휴면과 면제는 선수단 → 휴면·학생에서 정해요.</p><div class="row"><button data-a="msg" data-v="due" ${owe.length && du.amount ? '' : 'disabled'}>미납 안내 문구</button>${owe.length > 0 && du.amount > 0 && ym <= ym0() && nbtn('due', ym, '알림 보내기')}</div></div>
+  <div class="dues">${P.map(p => { const v = du.paid?.[p.id], z = !v && resting(p, ym); return h`<button class="${v || (z ? 'zz' : '')}" data-a="paid" data-v="${p.id}" data-p="${ym}">${p.name}<small>${v === 'y' ? '납부' : v === 'x' ? '면제' : z ? '휴면' : '미납'}</small></button>`; })}</div><p class="sub">누를 때마다 미납, 납부, 면제 순으로 바뀌어요. 휴면 회원은 자동으로 빠져요. 휴면과 면제는 선수단 → 휴면·학생에서 정해요.</p><div class="row"><button data-a="msg" data-v="due" ${owe.length && du.amount ? '' : 'disabled'}>미납 안내 문구</button>${owe.length > 0 && du.amount > 0 && ym <= ym0() && nbtn('due:' + ym)}</div></div>
   <div class="stk p3">${vBills()}</div>
   <div class="stk p2"><h2>수입·지출 적기</h2><div class="f2"><label>날짜<input type="date" id="l_d" data-f="l_d" value="${S.f.l_d ?? today()}"></label><label>구분<select id="l_t" data-f="l_t">${[['out', '지출'], ['in', '수입']].map(([k, t]) => h`<option value="${k}" ${(S.f.l_t || 'out') === k ? 'selected' : ''}>${t}</option>`)}</select></label><label>항목<select id="l_c" data-f="l_c">${Bank.CATS.map(k => h`<option ${(S.f.l_c || '리그비') === k ? 'selected' : ''}>${k}</option>`)}</select></label><label>금액<input type="number" inputmode="numeric" id="l_a" data-f="l_a" value="${S.f.l_a ?? ''}"></label><label class="full">내용<input id="l_m" data-f="l_m" value="${S.f.l_m ?? ''}"></label></div><button class="pri" data-a="ladd">장부에 추가</button>
   ${g && h`<div class="cardx"><h3>경기비 나누기</h3><p class="sub">${md(g.d)} ${g.opp}전 참석 ${gy}명 기준. 경기 탭에서 고른 경기를 따라가요.</p><label>총 비용<input type="number" inputmode="numeric" id="cost" data-f="cost" value="${S.f.cost ?? ''}"></label><div class="row sp"><b>${c && gy ? `1인 ${won(each)}` : ''}</b><button data-a="msg" data-v="split">나눠서 안내 문구</button></div></div>`}
@@ -979,14 +985,33 @@ const A = {
   nset(v, k) { save('base/notify', { ...Notify.rules(D.base.notify), [k]: k === 'vote' ? v : +v }).then(x => x && toast(v === '' || v === '0' ? '이 알림은 보내지 않아요.' : '바꿨어요.')); },
   // 내 알림: 받을 종류
   async npref(k) { const v = !S.np[k]; S.np = { ...S.np, [k]: v }; paint(true); try { await Push.call({ do: 'pref', k, v }); toast(`${{ vote: '투표', game: '경기', due: '회비' }[k]} 알림을 ${v ? '받아요' : '받지 않아요'}.`); } catch (e) { S.np = { ...S.np, [k]: !v }; toast(e.message); } if (isStaff()) nload(); else paint(true); },
-  nform() { if (S.form === 'note') { S.form = ''; S.f = {}; } else A.form('note'); S.nto = ''; S.nids = []; paint(true); }, nto(v) { S.nto = v; paint(true); }, npick(v) { S.nids = (S.nids || []).includes(v) ? S.nids.filter(x => x !== v) : [...(S.nids || []), v]; paint(true); },
-  async nnote() {
-    const b = (S.f.nb || '').trim(); if (!b) return toast('내용을 적어 주세요.'); if (!arm('nnote')) return;
-    if (await A.ngo({ k: 'note', c: { to: S.nto || 'all', ids: S.nids || [], t: (S.f.nt || '').trim(), b } })) { S.form = ''; S.f = {}; paint(true); }
+  // 자동 문구 고치기
+  ntpl(k) { const m = ntpl(k); S.form = 'tpl:' + k; S.no = S.nc = null; S.f = { nt: m.t, nb: m.b }; paint(true); }, nclose() { S.form = ''; S.no = null; S.f = {}; paint(true); },
+  nreset(k) { S.nc = null; S.f.nt = Notify.TPL[k].t; S.f.nb = Notify.TPL[k].b; paint(true); },
+  ncheck(k) { const t = (S.f.nt || '').trim(), b = (S.f.nb || '').trim(), bad = [...Notify.wrong(k, t), ...Notify.wrong(k, b)]; if (!t) return toast('제목을 적어 주세요.'); if (bad.length) return toast(`이 알림에서는 {${bad[0]}} 칸을 쓸 수 없어요.`); return { t, b }; },
+  nput(k, m) { const R = nrule(), msg = { ...R.msg }; if (m.t === Notify.TPL[k].t && m.b === Notify.TPL[k].b) delete msg[k]; else msg[k] = m; return save('base/notify', { ...R, msg }); },
+  ntsave(k) { const m = A.ncheck(k); if (m) A.nput(k, m).then(x => { if (x) { A.nclose(); toast('문구를 바꿨어요. 다음 알림부터 이렇게 나가요.'); } }); },
+  // 마지막으로 커서가 있던 곳(없으면 내용 끝)에 칸을 넣는다. 단추를 누르면 커서가 사라져서 S.nc에 적어 둔다
+  ntok(v) { const a = document.activeElement, c = nfocus.includes(a?.id) ? { id: a.id, at: [a.selectionStart, a.selectionEnd] } : S.nc, e = $('#' + (c?.id || 'nb')), at = c?.at || [e.value.length, e.value.length], s = `{${v}}`; if (e.value.length - (at[1] - at[0]) + s.length > e.maxLength) return toast('글이 길어서 더 넣을 수 없어요.'); e.setRangeText(s, at[0], at[1], 'end'); S.f[e.id] = e.value; S.nc = { id: e.id, at: [at[0] + s.length, at[0] + s.length] }; $('#npv').innerHTML = val(npre()); },
+  ndk(k) { const R = nrule(), dk = ['m', 'l', 'f', 'e'].filter(x => x === k ? !R.dk.includes(x) : R.dk.includes(x)).join(''); save('base/notify', { ...R, dk }).then(x => x && toast(dk ? `자동으로 알릴 돈: ${[...dk].map(c => Notify.KIND[c]).join(', ')}` : '자동으로 보내지 않아요.')); },
+  // 직접 보내는 알림. 다른 화면에서 눌러도 알림 메뉴로 와서 연다
+  nopen(src, m) {
+    const c = nctx(src); if (!c) return toast('지금은 보낼 수 없는 알림이에요.'); const o = typeof m === 'object' && m || {}, tpl = o.t != null ? o : ntpl(c.key);
+    if (S.tab !== 'ntf') { S.tab = 'ntf'; go(); S.nt = S.np = null; setHash(); }
+    S.form = 'note'; S.nc = null; S.no = { src, key: c.key, ids: o.ids || c.who.filter(x => src || !resting(x.p, ym0())).map(x => x.p.id), plan: !!o.d, d: o.d || today(), h: o.h || Notify.HOURS.find(x => x > new Date().getHours()) || 9, id: o.id || '' }; S.f = { nt: tpl.t, nb: tpl.b }; if (!o.d && new Date().getHours() >= 21) S.no.d = plus(today(), 1);
+    paint(true); $('.nw')?.scrollIntoView({ block: 'start' });
   },
-  async nsend(k, id) { if (!arm(nkey(k, id))) return; await A.ngo({ k, id }); },
-  async ngo(o) { S.nw = 1; paint(true); let ok = 0; try { const r = await Push.call({ do: 'send', ...o }); ok = 1; toast(r.to.length ? `${r.to.length}명에게 보냈어요.` : '알림을 켠 사람이 없어 보내지 못했어요.'); } catch (e) { toast(e.message); } S.nw = 0; await nload(); return ok; },
-  async nasky() { if (await A.ngo({ k: 'game', id: S.ask.id, c: S.ask.c })) { S.ask = null; paint(true); } }, naskn() { S.ask = null; paint(true); },
+  npick(v) { const o = S.no; o.ids = o.ids.includes(v) ? o.ids.filter(x => x !== v) : [...o.ids, v]; paint(true); }, nall(v) { const a = nwho().map(x => x.p.id), y = v && v !== 'all' && ngoing(v); S.no.ids = !v ? [] : y ? a.filter(x => y.includes(x)) : a; paint(true); },
+  nwhen(v) { S.no.plan = !!v; paint(true); }, nd(v) { S.no.d = v || today(); const ok = S.no.d === today() ? Notify.HOURS.filter(x => x > new Date().getHours()) : Notify.HOURS; if (ok.length && !ok.includes(S.no.h)) S.no.h = ok[0]; paint(true); }, nh(v) { S.no.h = +v; },
+  nkeep() { const k = S.no.key, m = A.ncheck(k); if (m) A.nput(k, m).then(x => x && toast(`다음부터 ${nfor(S.no?.src || '')} 알림을 열면 이 문구로 시작해요.`)); },
+  async nsend() {
+    const o = S.no, m = A.ncheck(o.key); if (!m) return; if (!o.plan && !arm('nsend')) return;
+    const ids = nwho().map(x => x.p.id).filter(x => o.ids.includes(x)), c = { src: o.src, ids, ...m }; S.nw = 1; paint(true); let ok = 0;
+    try { if (o.plan) { await Push.call({ do: 'plan', c, d: o.d, h: o.h, ...(o.id && { id: o.id }) }); toast(`${md(o.d)}(${dow(o.d)}) ${Notify.hsay(o.h)}에 보내요.`); } else { const r = await Push.call({ do: 'send', c }); toast(r.to.length ? `${r.to.length}명에게 보냈어요.` : '받을 수 있는 사람이 없어 보내지 않았어요.'); } ok = 1; } catch (e) { toast(e.message); }
+    S.nw = 0; if (ok) { S.form = ''; S.no = null; S.f = {}; } await nload();
+  },
+  nplan(v) { const x = S.nt.plans.find(y => y.id === v); if (x) A.nopen(x.src, x); }, async nunplan(v) { if (!arm('u' + v)) return; try { await Push.call({ do: 'unplan', id: v }); toast('예약을 취소했어요.'); } catch (e) { toast(e.message); } nload(); },
+  nasky() { const m = Notify.gameTpl(S.ask); S.ask = null; A.nopen('', m); }, naskn() { S.ask = null; paint(true); },
   login() { Cloud.login(); }, logout() { onUser(null, ''); Cloud.logout(); },
   join() {
     const n = (S.f.jname ?? ME.name).trim(); if (!n) return toast('이름을 적어 주세요.'); S.form = ''; S.f = {};
@@ -998,7 +1023,7 @@ const A = {
     const m = D.members[v], p = S.f['mp_' + v] ?? guess(m); if (!p || linked(p)) return toast('연결할 선수를 골라 주세요.');
     const w = Object.entries(m.wait || {}).filter(([g, x]) => D.games[g] && VT[x.v]); delete S.f['mp_' + v];
     if (!await save('members/' + v, { ...m, ok: true, p, role: 'team', wait: {} })) return;
-    const r = await Promise.all(w.map(([g, x]) => save('votes/' + g + '__' + p, { g, p, v: x.v, m: '', at: x.at || Date.now(), by: v }))); const told = await Push.call({ do: 'send', k: 'join', id: v }).then(x => x.to.length > 0, () => false); // 본인이 알림을 켜 두었으면 승인된 것을 알린다
+    const r = await Promise.all(w.map(([g, x]) => save('votes/' + g + '__' + p, { g, p, v: x.v, m: '', at: x.at || Date.now(), by: v }))); const told = await Push.call({ do: 'join', id: v }).then(x => x.to.length > 0, () => false); // 본인이 알림을 켜 두었으면 승인된 것을 알린다
     toast(r.every(Boolean) ? `${pn(p)} 님을 연결했어요.${w.length ? ' 받아 둔 답도 넣었어요.' : ''}${told ? ' 승인 알림을 보냈어요.' : ''}` : '연결은 했지만 받아 둔 답을 넣지 못했어요.');
   },
   mno(v) { if (arm(v)) { S.ed = ''; save('members/' + v, null); } }, med(v) { S.f = { upaste: S.f.upaste }; S.ed = v; paint(true); },
@@ -1065,9 +1090,9 @@ const A = {
     const [a0, z0] = autoWin(n.d), was = v && win(o), own = (k, now, z) => { const x = S.f['g_' + k]; if (x == null) { if (o.d !== n.d) delete n[k]; } else if (x && x !== z && !(o.d !== n.d && x === now)) n[k] = x; else delete n[k]; };
     own('va', was?.a, a0); own('vz', was?.z, z0); lateWin(n); const w = win(n);
     if (n.d >= today() && (w.a > w.z || w.z > n.d)) return toast('투표 시작일, 마감일, 경기 날짜 순서를 확인해 주세요.');
-    const id = v || n.d.replace(/-/g, '') + '-' + uid(); S.form = ''; S.f = {}; S.gid = id; const moved = v && o.d >= today() && n.d >= today() && Notify.plays(n) && Notify.changed(o, n); save('games/' + id, n).then(k => { if (k && moved) { S.ask = { id, c: { kind: 'move', g: n, was: { d: o.d, t: o.t, opp: o.opp, place: o.place } } }; paint(true); scrollTo(0, 0); } return k && toast(v ? '저장했어요.' : n.d < today() ? '경기를 추가했어요.' : `경기를 추가했어요. 투표는 ${winSay(w)}.`); });
+    const id = v || n.d.replace(/-/g, '') + '-' + uid(); S.form = ''; S.f = {}; S.gid = id; const moved = v && o.d >= today() && n.d >= today() && Notify.plays(n) && Notify.changed(o, n); save('games/' + id, n).then(k => { if (k && moved) { S.ask = { kind: 'move', g: n, was: { d: o.d, t: o.t, opp: o.opp, place: o.place } }; paint(true); scrollTo(0, 0); } return k && toast(v ? '저장했어요.' : n.d < today() ? '경기를 추가했어요.' : `경기를 추가했어요. 투표는 ${winSay(w)}.`); });
   },
-  gdel(v) { if (!arm(v)) return; const o = D.games[v]; if (o && o.d >= today() && Notify.plays(o)) { S.ask = { id: v, c: { kind: 'drop', g: { d: o.d, t: o.t, opp: o.opp, place: o.place } } }; scrollTo(0, 0); } S.form = ''; S.gid = null; Object.keys(D.votes).filter(k => D.votes[k].g === v).forEach(k => save('votes/' + k, null)); ['drafts', 'lineups'].forEach(c => D[c][v] && save(c + '/' + v, null)); save('games/' + v, null); },
+  gdel(v) { if (!arm(v)) return; const o = D.games[v]; if (o && o.d >= today() && Notify.plays(o)) { S.ask = { kind: 'drop', g: { d: o.d, t: o.t, opp: o.opp, place: o.place } }; scrollTo(0, 0); } S.form = ''; S.gid = null; Object.keys(D.votes).filter(k => D.votes[k].g === v).forEach(k => save('votes/' + k, null)); ['drafts', 'lineups'].forEach(c => D[c][v] && save(c + '/' + v, null)); save('games/' + v, null); },
   auto() { const g = cur(), n = auto(g.id, draft(g)); if (!n) return toast('뛸 수 있는 참석자가 9명보다 적어요.'); S.sel = null; setDraft(n); toast('초안을 짰어요. 자리를 바꿔 보세요.'); },
   clear() { const d = draft(cur()); S.sel = null; setDraft({ ...d, pos: {}, order: [], sp: '' }); },
   chip(v) { S.sel = S.sel === v ? null : v; paint(true); },
@@ -1230,6 +1255,7 @@ document.addEventListener('change', e => {
   if (t.dataset.pd != null && t.value) { const g = S.parsed[+t.dataset.pd]; g.d = t.value; g.id = boxId(g); paint(true); }
   if (t.dataset.a2) { const d = draft(cur()), v = t.value; t.blur(); if (t.dataset.a2 === 'mode') setDraft({ ...d, mode: v }); else if (v && posOf(d, v) !== 'P' && d.pos.P) place(v, 'P'); else setDraft({ ...d, sp: v }); }
 });
+document.addEventListener('focusout', e => { const x = e.target; if (nfocus.includes(x.id)) S.nc = { id: x.id, at: [x.selectionStart, x.selectionEnd] }; });
 document.addEventListener('focusout', () => setTimeout(() => dirty && paint(), 0));
 // 끌어서 놓기 (마우스와 손가락 공통)
 let dg = null;
