@@ -348,7 +348,7 @@ const nedit = () => h`<label>제목<input id="nt" data-f="nt" maxlength="${Notif
   <div class="ntk"><small>누르면 글에 들어가고, 보낼 때 사람마다 알맞게 채워져요</small><div class="poss">${Notify.TOK[nkey()].map(x => h`<button data-a="ntok" data-v="${x}">{${x}}</button>`)}</div></div><div class="npv" id="npv" aria-label="미리보기">${npre()}</div>`;
 
 // 직접 보내는 알림 하나를 정하는 칸. S.no: { src, key, ids 받는 사람, plan 예약인지, d, h, id 고치는 예약 }
-const nwho = () => nctx(S.no.src)?.who || [], ngoing = id => Object.values(D.votes).filter(v => v.g === id && v.v === 'yes').map(v => v.p);
+const nwho = () => (nctx(S.no.src)?.who || []).sort((a, b) => a.p.name.localeCompare(b.p.name, 'ko')), ngoing = id => Object.values(D.votes).filter(v => v.g === id && v.v === 'yes').map(v => v.p);
 const nfor = src => { const [k, id] = src.split(':'); return !k ? '자유롭게 쓰기' : k === 'vote' ? '투표 재촉' : k === 'due' ? (Notify.KIND[id] ? (id === 'e' ? '기타 낼 돈' : Notify.KIND[id]) : /^\d{4}-\d\d$/.test(id) ? `${+id.slice(5)}월 회비` : D.dues[id]?.title || '낼 돈') : k === 'line' ? `라인업 · ${D.games[id] ? `${md(D.games[id].d)} ${D.games[id].opp}전` : '지운 경기'}` : `새 투표 · ${D.polls[id]?.t || '지운 투표'}`; };
 function nwrite(t) {
   const o = S.no, W = nwho(), on = new Set(t.on || []), pf = Notify.prefOf(o.src), gets = p => on.has(p) && (!pf || (t[pf] || []).includes(p)), sel = W.filter(x => o.ids.includes(x.p.id)), go = sel.filter(x => gets(x.p.id)).length, late = o.d === today() ? Notify.HOURS.filter(x => x > new Date().getHours()) : Notify.HOURS;
