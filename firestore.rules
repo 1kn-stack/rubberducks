@@ -1,7 +1,7 @@
 rules_version = '2';
 // 러버덕스 운영실 권한
 //   링크만 받은 사람: 경기 날짜, 시간, 구장
-//   팀원(team): 라인업, 기록, 상대 분석, 회비와 장부를 보고 내 참석만 고친다
+//   팀원(team): 라인업, 기록, 상대 분석, 회비와 장부, 투표를 보고 내 답만 고친다
 //   총무(money): 라인업, 감독 메모, 권한만 빼고 모두 고친다. 라인업이 공개된 경기는 지울 수 없다
 //   감독(head): 모두 고친다
 service cloud.firestore {
@@ -47,6 +47,22 @@ service cloud.firestore {
           && request.resource.data.m is string && request.resource.data.m.size() <= 60
           && exists(/databases/$(db)/documents/games/$(request.resource.data.g)));
       allow delete: if staff();
+    }
+
+    // 모임·기타 투표. 질문과 모두의 답이 한 문서에 있고, 팀원은 마감 전에 답 모음(a)의 자기 칸만 고친다
+    function myAnswer(a) {
+      return a.keys().hasOnly(['v', 'c', 'm', 'at', 'by']) && a.by == request.auth.uid
+        && a.v in ['yes', 'no', 'maybe', ''] && a.c is list && a.c.size() <= 12
+        && a.m is string && a.m.size() <= 60;
+    }
+    match /polls/{id} {
+      allow read: if joined();
+      allow create, delete: if staff();
+      allow update: if staff()
+        || (joined() && member().p != '' && resource.data.get('end', false) != true
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['a'])
+          && request.resource.data.a.diff(resource.data.a).affectedKeys().hasOnly([member().p])
+          && myAnswer(request.resource.data.a[member().p]));
     }
 
     match /players/{id} { allow read: if joined(); allow write: if staff(); }

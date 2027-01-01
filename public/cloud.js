@@ -29,6 +29,7 @@
   }
   const api = {
     set: (path, data) => FB.setDoc(FB.doc(fs, path), data),
+    part: (path, data) => FB.setDoc(FB.doc(fs, path), data, { merge: true }),
     del: path => FB.deleteDoc(FB.doc(fs, path)),
     // 모음 하나를 지켜본다. 돌려받은 함수를 부르면 그만 본다
     watch: (name, cb, err) => FB.onSnapshot(FB.collection(fs, name), s => cb(Object.fromEntries(s.docs.map(x => [x.id, x.data()])), s.metadata.fromCache), err),

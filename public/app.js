@@ -9,13 +9,13 @@ const XY = { P: [50, 62], C: [50, 90], '1B': [85, 61], '2B': [67, 42], '3B': [15
 const MARK = "javascript:(()=>{const k='rdbox',b=JSON.parse(localStorage.getItem(k)||'{}'),W=(document.querySelector('#subFrame')||{}).contentDocument||document,t=W.body.innerText,i=t.search(/^.*\\d\\d\\.\\d\\d\\s*\\(\\d\\d:\\d\\d\\).*\\n+\\s*Team\\s/m),D=/\\d+월\\s*\\d+일\\s*\\(.\\)\\s*\\d+:\\d\\d/;let id=new URLSearchParams(W.location.search).get('game_idx'),x='';if(i>=0){const e=t.indexOf('등록된 사진',i);x=t.slice(i,e<0?undefined:e);id=id||x.slice(0,60)}else{const w=W.createTreeWalker(W.body,4),n=[];let c;while(c=w.nextNode()){const s=c.data.replace(/\\s+/g,' ').trim(),p=c.parentElement;if(s&&p.getClientRects().length&&!/SCRIPT|STYLE/.test(p.tagName))n.push(s)}for(let j=0;j<n.length-1;j++)if(/^\\d+월\\s*\\d+일$/.test(n[j])&&/^\\(.\\)\\s*\\d/.test(n[j+1]))n.splice(j,2,n[j]+n[j+1]);const f=n.findIndex(s=>D.test(s)),l=n.length-1-[...n].reverse().findIndex(s=>D.test(s));if(f>=0){x=n.slice(f,l+14).join('\\n');let h=7;for(const c of x)h=(h*31+c.charCodeAt(0))>>>0;id='s'+h}}if(!x)return alert('게임원 박스스코어나 일정표 화면에서 눌러 주세요.');const cnt=()=>{const a=Object.keys(b),s=a.filter(q=>q[0]=='s').length;return[a.length-s&&'박스스코어 '+(a.length-s)+'경기',s&&'일정표 '+s+'쪽'].filter(Boolean).join(', ')};if(b[id]&&confirm('이미 담은 화면이에요. 담아둔 '+cnt()+'을 모두 비울까요? (취소하면 다시 복사만 해요)')){localStorage.removeItem(k);return}b[id]=x;localStorage.setItem(k,JSON.stringify(b));const a=document.createElement('textarea');a.value=Object.values(b).join('\\n\\n');document.body.append(a);a.select();const ok=document.execCommand('copy');a.remove();const d=document.createElement('div');d.textContent=cnt()+' 담음'+(ok?', 복사 완료':', 복사 실패. 한 번 더 눌러 주세요');d.style.cssText='position:fixed;z-index:99999;top:20px;left:20px;background:rgb(255,212,0);color:black;font:bold 20px sans-serif;padding:14px 22px;border-radius:12px';document.body.append(d);setTimeout(()=>d.remove(),2500)})()";
 const VT = { yes: '참석', no: '불참', maybe: '미정' };
 const TABS = { team: [['game', '일정/투표'], ['rec', '기록'], ['opp', '상대기록'], ['due', '회비'], ['me', '마이'], ['cal', '전체 일정']], staff: [['game', '경기'], ['collect', '취합'], ['line', '라인업'], ['rec', '기록'], ['opp', '상대기록'], ['man', '선수단'], ['money', '총무'], ['cal', '전체 일정']], money: [['game', '경기'], ['collect', '취합'], ['rec', '기록'], ['opp', '상대기록'], ['man', '선수단'], ['money', '총무'], ['cal', '전체 일정']] };
-const D = { players: {}, staff: {}, games: {}, votes: {}, lineups: {}, drafts: {}, box: {}, base: {}, scout: {}, dues: {}, ledger: {}, uniform: {}, members: {} };
+const D = { players: {}, staff: {}, games: {}, votes: {}, lineups: {}, drafts: {}, box: {}, base: {}, scout: {}, dues: {}, ledger: {}, uniform: {}, members: {}, polls: {} };
 // 로그인한 사람. role: out(로그인 전) new(이름 적기 전) wait(승인 전) team money head
 const ME = { uid: null, nick: '', role: 'out', p: '', name: '', wait: {} };
 const ROLE = { team: '팀원', money: '총무', head: '감독' }, isHead = () => ME.role === 'head', isStaff = () => isHead() || ME.role === 'money', tabsOf = v => TABS[v === 'staff' && !isHead() ? 'money' : v];
 // 역할마다 읽을 수 있는 자료. firestore.rules와 같아야 한다
-const OPEN = ['games'], TEAM = [...OPEN, 'players', 'votes', 'lineups', 'box', 'base', 'scout', 'dues', 'ledger'], MONEY = [...TEAM, 'staff', 'uniform', 'members'], CAN = { out: OPEN, new: OPEN, wait: OPEN, team: TEAM, money: MONEY, head: [...MONEY, 'drafts'] };
-const S = { view: 'staff', tab: 'game', gid: null, me: '', f: {}, sel: null, so: { bat: ['ops', -1], pit: ['outs', -1], rank: ['rk', 1] }, tm: '', rs: 'a', opp: '', bp: '', div: '', ry: '', rl: '', oy: '', ol: '', ed: '', form: '', parsed: null, arm: '', vp: null, seg: { opp: 'sum', rec: 'rank', tm: 'team', game: '1', team: '1', col: '1', money: '1', line: '1', due: '1', man: '1', me: '1' }, cs: 'a', ps: 'a', low: false };
+const OPEN = ['games'], TEAM = [...OPEN, 'players', 'votes', 'lineups', 'box', 'base', 'scout', 'dues', 'ledger', 'polls'], MONEY = [...TEAM, 'staff', 'uniform', 'members'], CAN = { out: OPEN, new: OPEN, wait: OPEN, team: TEAM, money: MONEY, head: [...MONEY, 'drafts'] };
+const S = { view: 'staff', tab: 'game', gid: null, me: '', f: {}, sel: null, so: { bat: ['ops', -1], pit: ['outs', -1], rank: ['rk', 1] }, tm: '', rs: 'a', opp: '', bp: '', div: '', ry: '', rl: '', oy: '', ol: '', ed: '', form: '', parsed: null, arm: '', vp: null, seg: { opp: 'sum', rec: 'rank', tm: 'team', game: '1', team: '1', col: '1', money: '1', line: '1', due: '1', man: '1', me: '1' }, cs: 'a', ps: 'a', low: false, open: {}, pv: '', pp: '', po: [] };
 let db = null, loaded = false;
 
 /* ---------- 화면 문자열: 값은 항상 이스케이프 ---------- */
@@ -50,6 +50,15 @@ function save(path, data) {
   if (!db) return Promise.resolve(true);
   return q[path] = (q[path] || Promise.resolve()).then(() => data ? db.set(path, data) : db.del(path)).then(() => true)
     .catch(e => { toast(e && e.code === 'permission-denied' ? '이 내용을 고칠 권한이 없어요.' : '저장하지 못했어요. 연결을 확인해 주세요.'); return false; });
+}
+
+// 문서의 일부만 바꾼다. 투표처럼 여러 사람이 한 문서에 함께 적을 때 서로의 답을 덮지 않는다
+function part(path, data) {
+  const [c, id] = path.split('/'), mix = (a, b) => { const o = { ...a }; for (const k in b) o[k] = b[k] && typeof b[k] === 'object' && !Array.isArray(b[k]) ? mix(o[k] || {}, b[k]) : b[k]; return o; };
+  stale(); D[c][id] = mix(D[c][id] || {}, data); paint(true);
+  if (!db) return Promise.resolve(true);
+  return q[path] = (q[path] || Promise.resolve()).then(() => db.part(path, data)).then(() => true)
+    .catch(e => { toast(e && e.code === 'permission-denied' ? '저장하지 못했어요. 이미 마감했거나 권한이 없어요.' : '저장하지 못했어요. 연결을 확인해 주세요.'); return false; });
 }
 
 /* ---------- 자료 계산 ---------- */
@@ -218,18 +227,96 @@ const nogame = staff => h`<div class="emp0">등록된 경기가 없어요.${staf
 // 투표가 열려 있지 않을 때 단추 대신 보여 준다
 const shut = (w, v) => h`<div class="cardx"><h3>${w.st === 'pre' ? `투표는 ${winSay(w)}` : '투표가 마감됐어요'}</h3><p class="sub">${w.st === 'pre' ? `${span(w)} 사이에 답해 주세요.` : '바뀐 일이 있으면 감독에게 바로 알려 주세요.'}</p>${(v || w.st === 'end') && h`<p>내 답: <b>${VT[v?.v] || '없음'}</b></p>`}</div>`;
 
+/* ---------- 모임·기타 투표 ---------- */
+// polls 문서 하나에 질문과 모든 답이 들어 있다. a: { 선수: { v: 참석 답, c: [고른 보기], m: 한마디, at, by } }
+// 참석 묻기(att)와 보기 고르기(o)를 따로 켜고 끌 수 있어서, 종류(k)는 처음 채워 주는 값과 말투만 다르다
+const PKD = {
+  meal: { n: '회식·모임', t: '회식', att: 1, when: 1, q: '어디가 좋으세요?', ph: ['예: 고깃집', '예: 횟집'] },
+  train: { n: '훈련', t: '훈련', att: 1, when: 1, pick: 1, q: '어느 훈련장이 좋으세요?', ph: ['예: 남양주 실내연습장', '예: 구리 야구장'] },
+  league: { n: '리그', t: '리그 참가', att: 1, pick: 1, mu: 1, q: '어느 리그에 나갈 수 있나요?', ph: ['예: 에코킹리그', '예: 에코리그'] },
+  gear: { n: '용품·시안', t: '', att: 0, pick: 1, q: '어떤 게 좋으세요?', ph: ['예: 1번 시안', '예: 2번 시안'] },
+  etc: { n: '기타', t: '', att: 0, pick: 1, when: 1, q: '', ph: ['보기 1', '보기 2'] }
+};
+const pword = x => x.k === 'league' ? { yes: '참가', no: '불참', maybe: '미정' } : VT, pkn = x => PKD[x.k]?.n || '투표';
+const polls = () => keep('polls', () => list('polls').map(x => ({ t: '투표', z: '', ...x, o: x.o || [], a: x.a || {} })));
+const pend = x => !!x.end || x.z < today(), pollsOn = () => polls().filter(x => !pend(x)).sort((a, b) => a.z.localeCompare(b.z) || (a.at || 0) - (b.at || 0)), pollsEnd = () => polls().filter(pend).sort((a, b) => b.z.localeCompare(a.z) || (b.at || 0) - (a.at || 0));
+// 한 사람의 답. 지운 보기를 고른 것은 세지 않는다
+const ans = (x, p) => { const a = x.a[p] || {}; return { v: x.att ? a.v || '' : '', c: (a.c || []).filter(i => x.o.some(o => o.i === i)), m: a.m || '' }; };
+const full = (x, p) => { const a = ans(x, p); return (!x.att || !!a.v) && (!x.o.length || a.v === 'no' || a.c.length > 0); };
+// 휴면 회원은 답할 수 있지만, 답하지 않아도 남은 사람으로 세지 않는다
+const ptally = x => { const P = players(), c = { yes: [], no: [], maybe: [], left: [] }; P.forEach(p => { const a = ans(x, p.id); if (a.v) c[a.v].push(p); if (!full(x, p.id) && (a.v || a.c.length || !resting(p, ym0()))) c.left.push(p); }); return { ...c, o: x.o.map(o => ({ ...o, who: P.filter(p => ans(x, p.id).c.includes(o.i)) })) }; };
+const ptop = t => { const m = Math.max(0, ...t.o.map(o => o.who.length)); return m ? t.o.filter(o => o.who.length === m) : []; };
+const pwhen = x => [x.d && wd(x.d) + (x.tm ? ' ' + x.tm : ''), x.pl, x.cost > 0 && `1인 약 ${won(x.cost)}`].filter(Boolean).join(' · ');
+const pdue = x => pend(x) ? '마감했어요' : x.z === today() ? '오늘 밤에 마감해요' : `${wd(x.z)} 밤까지`;
+const psay = (x, a) => [a.v && pword(x)[a.v], ...x.o.filter(o => a.c.includes(o.i)).map(o => o.t)].filter(Boolean).join(', ');
+// 내가 아직 답하지 않은 경기와 투표
+const todo = p => !p || !D.players[p] || resting(D.players[p], ym0()) ? 0 : games().filter(g => !g.ex && (g.us == null || g.us === '') && win(g).st === 'on' && !vote(g.id, p)).length + pollsOn().filter(x => !full(x, p)).length;
+const fold = (id, t, body, on) => h`<details id="${id}" data-keep ${S.open[id] ?? !!on ? 'open' : ''}><summary class="sub">${t}</summary>${body}</details>`;
+// 답하는 칸. 팀원은 자기 답을, 운영진은 대신 답할 때 쓴다
+function pask(x, p, t) {
+  const a = ans(x, p), W = pword(x), n = Math.max(1, ...t.o.map(o => o.who.length));
+  return h`${x.att && h`<div class="vote sm">${Object.entries(W).map(([k, w]) => h`<button data-a="pvote" data-v="${k}|${x.id}" data-p="${p}" data-y="${k}" aria-pressed="${a.v === k}" ${p ? '' : 'disabled'}>${w}</button>`)}</div>`}
+  ${x.o.length > 0 && a.v !== 'no' && h`<div class="opts"><p><b>${x.q || '하나를 골라 주세요'}</b>${x.mu && h` <small>여러 개 고를 수 있어요</small>`}</p>${t.o.map(o => h`<button data-a="ppick" data-v="${o.i}|${x.id}" data-p="${p}" aria-pressed="${a.c.includes(o.i)}" ${p ? '' : 'disabled'}><i style="width:${Math.round(o.who.length / n * 100)}%"></i><span>${o.t}</span><small>${o.who.length}명</small></button>`)}</div>`}`;
+}
+const pres = (x, t) => { const n = Math.max(1, ...t.o.map(o => o.who.length)); return x.o.length > 0 && h`<div class="opts ro">${x.q && h`<p><b>${x.q}</b></p>`}${t.o.map(o => h`<div class="${ptop(t).includes(o) ? 'top' : ''}"><i style="width:${Math.round(o.who.length / n * 100)}%"></i><span>${o.t}</span><small>${o.who.length}명</small></div>`)}</div>`; };
+// 누가 어떻게 답했는지
+function pnames(x, t) {
+  const W = pword(x), nm = p => { const m = ans(x, p.id).m; return p.name + (m ? `(${m})` : ''); }, line = (k, a) => a.length > 0 && h`<p><b>${k}</b>${a.map(nm).join(', ')}</p>`;
+  return h`<div class="names">${x.att && ['yes', 'maybe', 'no'].map(k => line(W[k], t[k]))}${t.o.map(o => line(o.t, o.who))}${line(pend(x) ? '답 없음' : '답이 남은 사람', t.left)}</div>`;
+}
+const phead = x => h`<div class="plh"><p><span class="kt">${pkn(x)}</span><small>${pdue(x)}</small></p><h3>${x.t}</h3>${pwhen(x) && h`<p class="sub">${pwhen(x)}</p>`}${x.m && h`<p class="memo">${x.m}</p>`}</div>`;
+// 팀원 화면의 투표 하나. 다 답하면 한 줄로 접힌다
+function pcard(x, me) {
+  const t = ptally(x), a = ans(x, me), ok = me && full(x, me), on = !pend(x), id = 'pm_' + x.id;
+  if (S.pv !== x.id && (ok || !on)) return h`<button class="pl1" data-a="popen" data-v="${x.id}" id="pl_${x.id}"><span><b>${x.t}</b><small>${[pkn(x), x.d && wd(x.d) + (x.tm ? ' ' + x.tm : '')].filter(Boolean).join(' · ')}</small></span><span><b>${on || psay(x, a) ? psay(x, a) || '답 없음' : '답 없음'}</b><small>${on ? '바꾸기' : '결과 보기'}</small></span></button>`;
+  return h`<section class="pl ${on && !ok ? 'need' : ''}" id="pl_${x.id}">${phead(x)}${on ? pask(x, me, t) : pres(x, t)}
+  ${on && (a.v || a.c.length > 0) && h`<label>한마디<div class="row"><input class="grow" id="${id}" data-f="${id}" value="${S.f[id] ?? a.m}" maxlength="60" placeholder="예: 1시간 늦어요"><button data-a="pmemo" data-v="${x.id}" data-p="${me}">저장</button></div></label>`}
+  ${!on && me && h`<p class="sub">내 답: ${psay(x, a) || '없음'}</p>`}${fold('pn_' + x.id, [x.att && `${pword(x).yes} ${t.yes.length}명`, `${on ? '답이 남은 사람' : '답 없음'} ${t.left.length}명`].filter(Boolean).join(' · '), pnames(x, t))}${(ok || !on) && h`<button data-a="popen" data-v="">접기</button>`}</section>`;
+}
+// 운영진 화면의 투표 하나
+function pstaff(x) {
+  const t = ptally(x), W = pword(x), on = !pend(x), bill = D.dues[x.bill], sel = S.pp.startsWith(x.id + '|') ? S.pp.split('|')[1] : '';
+  const sum1 = [x.att && `${W.yes} ${t.yes.length}명`, ptop(t).length > 0 && `1위 ${ptop(t).map(o => o.t).join(', ')}`, `답 안 한 사람 ${t.left.length}명`].filter(Boolean).join(' · ');
+  if (S.pv !== x.id) return h`<button class="pl1" data-a="popen" data-v="${x.id}" id="pl_${x.id}"><span><b>${x.t}</b><small>${pkn(x)} · ${pdue(x)}</small></span><span><small>${sum1}</small></span></button>`;
+  return h`<section class="pl" id="pl_${x.id}">${phead(x)}${x.att && h`<div class="cnt">${[['yes', W.yes], ['no', W.no], ['maybe', W.maybe], ['left', '답 남음']].map(([k, w]) => h`<div><b class="big">${t[k].length}</b>${w}</div>`)}</div>`}${pres(x, t)}
+  <div class="row"><button class="${on ? 'pri' : ''}" data-a="msg" data-v="pask" data-p="${x.id}" ${on ? '' : 'disabled'}>투표 요청 문구</button><button class="${on ? '' : 'pri'}" data-a="msg" data-v="pres" data-p="${x.id}">결과 문구</button></div>
+  ${fold('pn_' + x.id, '누가 어떻게 답했나', pnames(x, t))}
+  ${fold('pd_' + x.id, '대신 답하기', h`<div class="stk" style="padding-top:8px"><p class="sub">카톡이나 말로 들은 답을 넣을 때 써요. 이름을 누르고 답을 고르세요.</p><div class="vg">${restLast(players(), ym0()).map(p => { const a = ans(x, p.id), z = !psay(x, a) && resting(p, ym0()); return h`<button class="${a.v || (a.c.length ? 'yes' : z ? 'zz' : '')} ${sel === p.id ? 'sel' : ''}" data-a="pwho" data-v="${x.id}|${p.id}">${p.name}<small>${psay(x, a) || (z ? '휴면' : '-')}</small></button>`; })}</div>${sel && h`<div class="cardx"><h3>${pn(sel)} 님의 답</h3>${pask(x, sel, t)}${psay(x, ans(x, sel)) && h`<button data-a="pnone" data-v="${x.id}" data-p="${sel}">답 지우기</button>`}</div>`}</div>`)}
+  <div class="row"><button data-a="pstop" data-v="${x.id}">${on ? '지금 마감' : '다시 열기'}</button><button data-a="pform" data-v="${x.id}">고치기</button>${x.att && t.yes.length > 0 && h`<button data-a="pbill" data-v="${x.id}">${bill ? '걷을 돈 보기' : S.arm === 'b' + x.id ? `한 번 더 누르면 ${t.yes.length}명에게 만들어요` : '걷을 돈 만들기'}</button>`}<button data-a="pdel" data-v="${x.id}">${S.arm === 'x' + x.id ? '한 번 더 누르면 답까지 삭제' : '삭제'}</button><button data-a="popen" data-v="">접기</button></div></section>`;
+}
+function pollForm() {
+  const id = S.form.slice(5), o = id ? polls().find(x => x.id === id) : null, k = S.f.p_k ?? o?.k ?? 'meal', K = PKD[k], v = (n, z = '') => S.f['p_' + n] ?? o?.[n] ?? z, att = S.f.p_att ?? (o ? !!o.att : !!K.att), pick = S.f.p_pick ?? (o ? o.o.length > 0 : !!K.pick), mu = S.f.p_mu ?? (o ? !!o.mu : !!K.mu), when = K.when || o?.d || o?.pl;
+  const I = (n, t, type = 'text', z = '', x = '', more = '') => h`<label class="${x}">${t}<input id="p_${n}" data-f="p_${n}" type="${type}" value="${v(n, z)}" ${new Raw(more)}></label>`, tg = (n, on, t) => h`<button data-a="ptog" data-v="${n}" data-p="${on ? '' : '1'}" aria-pressed="${on}">${on ? '✓ ' : ''}${t}</button>`;
+  return h`<div class="cardx pf"><h3>${o ? '투표 고치기' : '새 투표'}</h3>${!o && h`<div class="seg kd" role="group" aria-label="투표 종류">${Object.entries(PKD).map(([y, z]) => h`<button data-a="pkind2" data-v="${y}" aria-pressed="${y === k}">${z.n}</button>`)}</div>`}
+  <div class="f2">${I('t', '제목', 'text', K.t, 'full', 'maxlength="40" placeholder="예: 1월 회식"')}${when && [I('d', '날짜 (정해졌으면)', 'date'), I('tm', '시간', 'time'), I('pl', '장소', 'text', '', '', 'maxlength="40"')]}${att && I('cost', k === 'league' ? '1인 리그비' : '1인 예상 비용', 'number', '', '', 'inputmode="numeric" placeholder="없으면 비워 두세요"')}${I('m', '안내', 'text', '', 'full', 'maxlength="200" placeholder="함께 알릴 내용 (선택)"')}</div>
+  <div class="row">${tg('att', att, k === 'league' ? '참가 여부 묻기' : '참석 여부 묻기')}${tg('pick', pick, '보기 고르기')}</div>
+  ${pick && h`<label>질문<input id="p_q" data-f="p_q" value="${v('q', K.q)}" maxlength="40"></label><div class="po">${S.po.map((x, i) => h`<div class="row"><input class="grow" id="po_${x.i}" data-f="po_${x.i}" value="${S.f['po_' + x.i] ?? x.t}" maxlength="40" aria-label="보기 ${i + 1}" placeholder="${K.ph[i] || `보기 ${i + 1}`}"><button data-a="pless" data-v="${x.i}" data-p="${id}" aria-label="보기 ${i + 1} 빼기">빼기</button></div>`)}</div><div class="row"><button data-a="pmore">+ 보기 추가</button>${tg('mu', mu, '여러 개 고르기')}</div>`}
+  ${I('z', '투표 마감일', 'date', plus(today(), 4))}<p class="sub">마감일 밤 12시까지 답할 수 있어요. 누가 무엇을 골랐는지 팀원에게 보여요.</p>
+  <div class="row sp"><button data-a="form" data-v="">취소</button><button class="pri" data-a="pollsave" data-v="${id}">${o ? '저장' : '투표 올리기'}</button></div></div>`;
+}
+const pdeny = () => deny.polls && h`<p class="warn">투표 권한 규칙이 아직 게시되지 않았어요. 감독이 Firebase에서 새 규칙을 게시하면 쓸 수 있어요.</p>`;
+function vPolls() {
+  const on = pollsOn(), end = pollsEnd(), form = S.form.startsWith('poll:');
+  return h`<div class="row sp"><h2 class="grow">모임·기타 투표 ${on.length}개</h2>${!form && !deny.polls && h`<button class="${on.length ? '' : 'pri'}" data-a="pform" data-v="">+ 투표 만들기</button>`}</div>${pdeny()}${form && pollForm()}${on.map(pstaff)}${!on.length && !form && !deny.polls && h`<div class="emp0">지금 받고 있는 투표가 없어요. 회식, 훈련, 리그 참가처럼 경기 말고 물어볼 것이 있을 때 만드세요.</div>`}${end.length > 0 && fold('pend', `끝난 투표 ${end.length}개`, h`<div class="stk" style="padding-top:8px">${end.slice(0, 20).map(pstaff)}</div>`, end.some(x => x.id === S.pv))}`;
+}
+// 팀원 첫 화면에 경기 투표와 함께 나오는 부분
+function pteam(me) {
+  const on = pollsOn(), end = pollsEnd(), left = me ? on.filter(x => !full(x, me)).length : 0;
+  return [on.length > 0 && h`<div class="stk"><div class="row sp"><h2>모임·기타 투표 ${on.length}개</h2>${me && h`<b class="${left ? 'warn' : 'good'}">${left ? `${left}개 답이 남았어요` : '모두 답했어요'}</b>`}</div>${on.slice().sort((a, b) => full(a, me) - full(b, me)).map(x => pcard(x, me))}</div>`, end.length > 0 && fold('pend', `끝난 모임·기타 투표 ${end.length}개`, h`<div class="stk" style="padding-top:8px">${end.slice(0, 10).map(x => pcard(x, me))}</div>`, end.some(x => x.id === S.pv))];
+}
+
 /* ---------- 팀원: 경기 ---------- */
 function vTeamGame() {
-  const g = cur(); if (!g) return nogame();
+  const g = cur(), [pOn, pEnd] = pteam(ME.p); if (!g) return h`<div class="stk">${pOn}${nogame()}${pEnd}</div>`;
   const W = week(g), c = tally(g), w = win(g), d = D.lineups[g.id], me = ME.p, left = W.filter(x => win(x).st === 'on' && !vote(x.id, me)).length, pre = w.st === 'pre' && !(c.yes.length + c.no.length + c.maybe.length);
   // 경기 하나: 경기 정보, 내 답, 한마디. 여러 경기면 그대로 이어서 나온다
   const card = x => { const v = me && vote(x.id, me), k = win(x), n = tally(x), L = D.lineups[x.id], id = 'vm_' + x.id; return h`<div class="stk vc">${ticket(x)}${me && L && h`<button class="mypos" data-a="seg" data-v="2" data-p="team"><span>라인업이 나왔어요</span><b>${myPos(L, me)}</b></button>`}
   ${k.st === 'on' ? h`<div class="vote">${Object.entries(VT).map(([y, t]) => h`<button data-a="vote" data-v="${y}|${x.id}" data-p="${me}" data-y="${y}" aria-pressed="${v?.v === y}" ${me ? '' : 'disabled'}>${t}</button>`)}</div>` : k.st !== 'past' && shut(k, v)}
   ${v && k.st !== 'past' && h`<label>한마디 (늦참, 조퇴 등)<div class="row"><input class="grow" id="${id}" data-f="${id}" value="${S.f[id] ?? v.m ?? ''}" maxlength="60" placeholder="예: 30분 늦어요"><button data-a="vmemo" data-v="${x.id}" data-p="${me}">저장</button></div></label>`}
   ${W.length > 1 && k.st !== 'pre' && h`<p class="sub">참석 ${n.yes.length}명 · 불참 ${n.no.length}명 · 미정 ${n.maybe.length}명 · 미응답 ${n.none.length}명</p>`}</div>`; };
-  return h`${strip(g)}${seg('team', [['1', '참석 투표'], ['2', '라인업']], 1)}<div class="two" data-on="${S.seg.team}"><div class="g2 p1"><div class="stk">${!me && w.st !== 'past' && h`<p class="warn">선수단과 연결되지 않았어요. 운영진에게 이름 연결을 부탁해 주세요.</p>`}
+  return h`${strip(g)}${seg('team', [['1', pollsOn().length ? '투표' : '참석 투표'], ['2', '라인업']], 1)}<div class="two" data-on="${S.seg.team}"><div class="g2 p1"><div class="stk">${!me && w.st !== 'past' && h`<p class="warn">선수단과 연결되지 않았어요. 운영진에게 이름 연결을 부탁해 주세요.</p>`}${w.st !== 'on' && pOn}
   ${W.length > 1 ? h`<div class="row sp"><h2>${W.every(x => x.d === g.d) ? `${md(g.d)}(${dow(g.d)})` : '이번'} ${W.length}경기</h2>${me && w.st === 'on' && h`<b class="${left ? 'warn' : 'good'}">${left ? `${left}경기 답이 남았어요` : '모두 답했어요'}</b>`}</div>` : me && w.st === 'on' && h`<p class="sub">${pn(me)} 님의 답 · ${winSay(w)}</p>`}
-  ${W.map(card)}</div>${pre ? h`<div class="stk"></div>` : h`<div class="stk"><h2>${W.length > 1 ? `${g.t} ${g.opp}전 ` : '지금까지 '}${c.yes.length}명 참석</h2>${counts(c)}<div class="names">${[['yes', '참석'], ['maybe', '미정'], ['no', '불참'], ['none', '미응답']].map(([k, t]) => c[k].length > 0 && h`<p><b>${t}</b>${c[k].map(p => p.name + (vote(g.id, p.id)?.m ? `(${vote(g.id, p.id).m})` : '')).join(', ')}</p>`)}</div></div>`}</div>
+  ${W.map(card)}${w.st === 'on' && pOn}${pEnd}</div>${pre ? h`<div class="stk"></div>` : h`<div class="stk"><h2>${W.length > 1 ? `${g.t} ${g.opp}전 ` : '지금까지 '}${c.yes.length}명 참석</h2>${counts(c)}<div class="names">${[['yes', '참석'], ['maybe', '미정'], ['no', '불참'], ['none', '미응답']].map(([k, t]) => c[k].length > 0 && h`<p><b>${t}</b>${c[k].map(p => p.name + (vote(g.id, p.id)?.m ? `(${vote(g.id, p.id).m})` : '')).join(', ')}</p>`)}</div></div>`}</div>
   <div class="stk p2"><h2>라인업</h2>${d ? h`${me && h`<p class="mine"><b>${myPos(d, me)}</b></p>`}${absent(g).length > 0 && h`<p class="warn">${absent(g).map(([k, p, v]) => `${KP[k]} ${pn(p)} ${v}`).join(', ')}. 바뀔 수 있어요.</p>`}<div class="g2 lu">${field(d, 1)}<div class="stk"><div class="ord">${d.order.map((p, i) => h`<div class="${p === me ? 'me' : ''}"><b class="n big">${i + 1}</b><span>${pn(p)}<small>${KP[posOf(d, p)]}</small></span></div>`)}</div>${d.memo && h`<div class="cardx"><h3>작전 메모</h3><p class="memo">${d.memo}</p></div>`}</div></div>` : h`<div class="emp0">아직 확정된 라인업이 없어요.</div>`}</div></div>`;
 }
 
@@ -240,8 +327,9 @@ function gameForm(g) {
   return h`<div class="cardx"><h3>${g ? '경기 정보 고치기' : '새 경기'}</h3><div class="f2">${I('d', '날짜', 'date', '')}${I('t', '시작 시간', 'time', '14:00')}${I('opp', '상대 팀')}${I('league', '리그')}${I('place', '구장', 'text', '', 'full')}${g && [I('us', '우리 점수', 'number'), I('them', '상대 점수', 'number')]}${g && g.d >= today() && [I('va', '투표 시작일', 'date', win(g).a), I('vz', '투표 마감일', 'date', win(g).z)]}</div>${!g && h`<p class="sub">팀원 투표는 경기가 있는 주 월요일부터 수요일까지 자동으로 열려요.</p>`}<div class="row sp"><button data-a="form" data-v="">취소</button><button class="pri" data-a="gsave" data-v="${g?.id || ''}">${g ? '저장' : '경기 추가'}</button></div>${g && (isHead() || !D.lineups[g.id]) && h`<button data-a="gdel" data-v="${g.id}">${S.arm === g.id ? '한 번 더 누르면 투표와 라인업까지 삭제돼요' : '이 경기 삭제'}</button>`}</div>`;
 }
 function vGame() {
-  const g = cur(), add = S.form === 'new' ? gameForm() : h`<div class="row bt3">${g && S.form !== g.id && h`<button data-a="form" data-v="${g.id}">경기 정보 고치기</button>`}<button data-a="form" data-v="new">+ 경기 추가</button><button data-a="paste">일정표 붙여 넣기</button></div>`;
-  if (!g) return h`<div class="stk">${nogame(1)}<div class="chk">${schedRow()}</div>${add}</div>`;
+  const g = cur(), add = S.form === 'new' ? gameForm() : h`<div class="row bt3">${g && S.form !== g.id && h`<button data-a="form" data-v="${g.id}">경기 정보 고치기</button>`}<button data-a="form" data-v="new">+ 경기 추가</button><button data-a="paste">일정표 붙여 넣기</button><button data-a="pnew">+ 모임·기타 투표</button></div>`;
+  const prow = pollsOn().map(x => { const t = ptally(x); return h`<div><i>${t.left.length}</i><span><b>${x.t}</b><small>${[pkn(x), x.att && `${pword(x).yes} ${t.yes.length}명`, `답 안 한 사람 ${t.left.length}명`, pdue(x)].filter(Boolean).join(' · ')}</small></span><button data-a="pgo" data-v="${x.id}">보기</button></div>`; });
+  if (!g) return h`<div class="stk">${nogame(1)}<div class="chk">${prow}${schedRow()}</div>${add}</div>`;
   const c = tally(g), w = win(g), pub = D.lineups[g.id], done = g.us != null && g.us !== '', bx = list('box').some(b => b.d === g.d && b.teams.some(t => same(t.name, g.opp)) && b.teams.some(t => same(t.name, US)));
   const ask = Object.values(D.members).filter(m => !m.ok).length, step = (ok, t, s, b, all) => h`<div class="${ok ? 'ok' : ''}"><i>${ok ? '✓' : ''}</i><span><b>${t}</b><small>${s}</small></span>${(all || isHead()) && b}</div>`;
   const out = absent(g), twin = week(g).filter(x => x.id !== g.id), can = isHead();
@@ -251,7 +339,7 @@ function vGame() {
   ${step(!!pub && !out.length, '라인업', out.length ? `참석이 아닌 선수 ${out.length}명이 들어 있어요` : pub ? '팀원에게 공개됨' : D.drafts[g.id] ? '초안 있음, 아직 비공개' : '아직 안 짬', h`<button data-a="tab" data-v="line">라인업 짜기</button>`)}
   ${step(g.gw, '게임원 등록', '앱과 별도로 직접 등록하고 체크만', h`<button data-a="gw" data-v="${g.id}" aria-pressed="${!!g.gw}">${g.gw ? '되돌리기' : '등록했어요'}</button>`, 1)}
   ${step(done && bx, '결과와 기록', bx ? `${g.us}:${g.them}, 박스스코어 입력됨` : done ? `${g.us}:${g.them}, 박스스코어 입력 전` : '경기 후 박스스코어 붙여 넣기', h`<button data-a="paste">기록 넣기</button>`, 1)}
-  ${schedRow()}</div>${S.form === g.id && gameForm(g)}${add}</div>
+  ${prow}${schedRow()}</div>${S.form === g.id && gameForm(g)}${add}</div>
   <div class="stk p2"><h2>참석 현황</h2>${w.st !== 'past' && h`<div class="row sp"><p class="sub grow">팀원 투표 ${span(w)} · ${{ pre: '아직 안 열림', on: '받는 중', end: '마감됨' }[w.st]}</p>${w.st !== 'on' && h`<button data-a="vopen" data-v="${g.id}">${S.arm === 'v' + g.id ? '한 번 더 누르면 열려요' : w.st === 'pre' ? '지금 열기' : '다시 열기'}</button>`}</div>`}${counts(c)}<div class="vg">${restLast(players(), g.d.slice(0, 7)).map(p => { const v = vote(g.id, p.id), z = !v && resting(p, g.d.slice(0, 7)); return h`<button class="${v?.v || (z ? 'zz' : '')}" data-a="vcyc" data-p="${p.id}">${p.name}<small>${VT[v?.v] || (z ? '휴면' : '미응답')}</small></button>`; })}</div>${players().some(p => vote(g.id, p.id)?.m) && h`<p class="sub">${players().filter(p => vote(g.id, p.id)?.m).map(p => `${p.name}: ${vote(g.id, p.id).m}`).join(' / ')}</p>`}
   <div class="row sp"><p class="sub grow">누를 때마다 참석, 불참, 미정, 미응답 순으로 바뀌어요.</p><button data-a="tab" data-v="collect">붙여 넣어 한 번에</button></div></div></div>`;
 }
@@ -462,7 +550,9 @@ function vCal() {
   const head = h`${all.length > 0 && seg('cal', [['us', '우리 팀'], ['all', '같은 조 전체']])}`, at = D.base.sched?.at, foot = at && h`<p class="sub">게임원 일정은 ${md(at)}에 확인했어요.</p>`;
   if (on === 'us') {
     const past = ourPast(), ys = [...new Set(past.map(x => x.y))].sort().reverse(), y = ys.includes(S.cy) ? S.cy : ys[0], P = past.filter(x => x.y === y), n = k => P.filter(x => x.r === k).length;
-    return h`${head}<div class="g2"><section class="stk"><h2>다가오는 경기 ${up.length}</h2>${up.length ? h`<div class="cal">${up.map(g => { const w = win(g), v = ME.p && vote(g.id, ME.p); return h`<button data-a="calgo" data-v="${g.id}">${cday(g)}<span class="cal-m"><b>${g.opp}</b><small>${[g.league, g.place].filter(Boolean).join(' · ') || '장소 미정'}</small><small>${v ? `내 답 ${VT[v.v]} · ` : ''}투표 ${span(w)}</small></span><span class="cal-s"><b>${dday(g.d)}</b><small>${{ pre: '투표 전', on: '투표 중', end: '투표 마감' }[w.st]}</small></span></button>`; })}</div>` : h`<div class="emp0">예정된 경기가 없어요.</div>`}${foot}</section>
+    const meet = polls().filter(x => x.d && x.d >= today()).map(x => ({ ...x, poll: 1, t: x.tm || '', name: x.t })), next = [...up, ...meet].sort((a, b) => (a.d + a.t).localeCompare(b.d + b.t));
+    const mrow = x => { const a = ME.p ? psay(x, ans(x, ME.p)) : ''; return h`<button data-a="pgo" data-v="${x.id}">${cday(x)}<span class="cal-m"><b>${x.name}</b><small>${[pkn(x), x.pl].filter(Boolean).join(' · ')}</small><small>${a ? `내 답 ${a} · ` : ''}투표 ${pend(x) ? '마감' : `${wd(x.z)}까지`}</small></span><span class="cal-s"><b>${dday(x.d)}</b><small>${pend(x) ? '투표 마감' : '투표 중'}</small></span></button>`; };
+    return h`${head}<div class="g2"><section class="stk"><h2>다가오는 일정 ${next.length}</h2>${next.length ? h`<div class="cal">${next.map(g => { if (g.poll) return mrow(g); const w = win(g), v = ME.p && vote(g.id, ME.p); return h`<button data-a="calgo" data-v="${g.id}">${cday(g)}<span class="cal-m"><b>${g.opp}</b><small>${[g.league, g.place].filter(Boolean).join(' · ') || '장소 미정'}</small><small>${v ? `내 답 ${VT[v.v]} · ` : ''}투표 ${span(w)}</small></span><span class="cal-s"><b>${dday(g.d)}</b><small>${{ pre: '투표 전', on: '투표 중', end: '투표 마감' }[w.st]}</small></span></button>`; })}</div>` : h`<div class="emp0">예정된 일정이 없어요.</div>`}${foot}</section>
     <section class="stk"><div class="row sp"><h2 class="grow">지난 경기</h2>${ys.length > 0 && h`<select id="cy" data-go="cy" aria-label="연도">${ys.map(k => h`<option value="${k}" ${k === y ? 'selected' : ''}>${k}년</option>`)}</select>`}</div>${P.length ? h`<p class="sub">${P.length}경기 ${n('승')}승 ${n('패')}패 ${n('무')}무</p><div class="cal past">${P.map(x => h`<div>${cday(x)}<span class="cal-m"><b>${x.opp}</b><small>${x.league}</small></span><span class="cal-s"><b class="${x.r === '승' ? 'good' : ''}">${x.r ? `${x.r} ${mark(x.st) === '기권' ? '' : `${x.us}:${x.them}`}` : '결과 입력 전'}</b><small>${mark(x.st)}</small></span></div>`)}</div>` : h`<div class="emp0">아직 지난 경기가 없어요.</div>`}</section></div>`;
   }
   const line = x => { const t = n => same(n, US) ? h`<u>${n}</u>` : n; return h`<div>${cday(x)}<span class="cal-m"><b>${t(x.a)} : ${t(x.b)}</b><small>${[lgOf(x.league), x.place].filter(Boolean).join(' · ')}</small></span><span class="cal-s"><b>${x.as === '' ? x.d < today() ? '결과 전' : dday(x.d) : mark(x.st) === '기권' ? `${x.st === '기권1' ? x.a : x.b} 승` : `${x.as}:${x.bs}`}</b><small>${mark(x.st)}</small></span></div>`; };
@@ -555,8 +645,9 @@ function votePreview(g) {
 }
 function vCollect() {
   const g = cur(), c = g && tally(g), a = orders(false), done = orders(true), ok = ready(), logo = ok.filter(o => o.logo === 'O').length;
-  return h`${vLogins()}<div class="stk" style="margin-bottom:18px"><h2>받은 답 붙여 넣기</h2><p class="sub">단톡 투표 결과나 답글, 유니폼 답장을 그대로 넣으세요. 어느 쪽인지 알아서 나눠요. 투표와 유니폼은 따로 넣어 주세요.</p><textarea id="upaste" data-f="upaste" aria-label="받은 답" style="min-height:72px">${S.f.upaste ?? ''}</textarea><div class="row"><button class="pri" data-a="cparse">정리하기</button></div>${S.vp && votePreview(g)}</div>
-  ${seg('col', [['1', '참석 투표'], ['2', `유니폼 신청 ${a.length}명`]], 1)}<div class="g2 two" data-on="${S.seg.col}"><section class="stk p1"><h2>참석 투표</h2>${g ? h`${strip(g, 1)}${counts(c)}<div class="names">${[['yes', '참석'], ['no', '불참'], ['maybe', '미정'], ['none', '미응답']].map(([k, t]) => c[k].length > 0 && h`<p><b>${t}</b>${c[k].map(p => p.name + (vote(g.id, p.id)?.m ? `(${vote(g.id, p.id).m})` : '')).join(', ')}</p>`)}</div><div class="row"><button class="pri" data-a="msg" data-v="ask">투표 요청 문구</button><button data-a="msg" data-v="who">취합 결과 문구</button></div>` : h`${nogame()}<button data-a="tab" data-v="game">경기 추가하러 가기</button>`}</section>
+  return h`${vLogins()}${seg('col', [['1', '경기 투표'], ['3', `모임·기타 ${pollsOn().length}`], ['2', `유니폼 ${a.length}`]], 1)}<div class="stk ${S.seg.col === '3' ? 'nomo' : ''}" style="margin-bottom:18px"><h2>받은 답 붙여 넣기</h2><p class="sub">단톡 투표 결과나 답글, 유니폼 답장을 그대로 넣으세요. 어느 쪽인지 알아서 나눠요. 투표와 유니폼은 따로 넣어 주세요.</p><textarea id="upaste" data-f="upaste" aria-label="받은 답" style="min-height:72px">${S.f.upaste ?? ''}</textarea><div class="row"><button class="pri" data-a="cparse">정리하기</button></div>${S.vp && votePreview(g)}</div>
+  <div class="g2 two three" data-on="${S.seg.col}"><section class="stk p1"><h2>경기 투표</h2>${g ? h`${strip(g, 1)}${counts(c)}<div class="names">${[['yes', '참석'], ['no', '불참'], ['maybe', '미정'], ['none', '미응답']].map(([k, t]) => c[k].length > 0 && h`<p><b>${t}</b>${c[k].map(p => p.name + (vote(g.id, p.id)?.m ? `(${vote(g.id, p.id).m})` : '')).join(', ')}</p>`)}</div><div class="row"><button class="pri" data-a="msg" data-v="ask">투표 요청 문구</button><button data-a="msg" data-v="who">취합 결과 문구</button></div>` : h`${nogame()}<button data-a="tab" data-v="game">경기 추가하러 가기</button>`}</section>
+  <section class="stk p3">${vPolls()}</section>
   <section class="stk p2"><h2>유니폼 신청 ${a.length}명</h2>${a.length ? h`<div class="chk uo">${a.map(uRow)}</div>` : h`<div class="emp0">아직 들어온 신청이 없어요. 양식을 보내고 받은 답장을 위에 붙여 넣으세요.</div>`}
   ${a.length > 0 && h`<p class="sub">${ok.length ? `${ok.length}명 전달 가능${logo ? `, 헬멧 로고 추가금 ${won(logo * Uniform.FEE)}` : ''}.` : ''}${a.length > ok.length ? ` 확인이 필요한 ${a.length - ok.length}명은 전달 문구에서 빠져요.` : ''}</p>`}
   <div class="row"><button class="${ok.length ? '' : 'pri'}" data-a="msg" data-v="uform">신청 양식</button><button data-a="unew">직접 적기</button>${ok.length > 0 && h`<button class="pri" data-a="msg" data-v="uven">업체 전달 문구</button><button data-a="msg" data-v="uxls">엑셀용 표</button><button data-a="usent">${ok.length}명 전달 완료로 표시</button>`}</div>
@@ -571,9 +662,9 @@ const cashOf = (du, le) => { const led = L(0, le).sort((a, b) => b.d.localeCompa
 // 그 달의 상태: y 납부, x 면제, z 휴면, n 미납, 빈칸은 아직 오지 않은 달
 const duesOf = (p, du) => du.paid?.[p.id] || (resting(p, du.id) ? 'z' : du.id > ym0() ? '' : 'n');
 // 밀린 돈: 금액이 정해진 회비, 리그비, 벌금 가운데 아직 안 들어온 것
-const owes = (du = D.dues, P = players()) => { const a = L(0, du).filter(d => d.amount > 0).sort((x, y) => x.id.localeCompare(y.id)); return P.map(p => { const w = a.filter(d => isYm(d.id) ? duesOf(p, d) === 'n' : d.who.includes(p.id) && !d.paid?.[p.id]).map(d => ({ k: isYm(d.id) ? '회비' : d.kind === '벌금' ? '벌금' : '리그비', t: isYm(d.id) ? `${d.id.slice(0, 4) === today().slice(0, 4) ? '' : d.id.slice(2, 4) + '년 '}${+d.id.slice(5)}월 회비` : d.title, amt: d.amount })); return { p, w, amt: sum(w, x => x.amt) }; }).filter(x => x.w.length); };
+const owes = (du = D.dues, P = players()) => { const a = L(0, du).filter(d => d.amount > 0).sort((x, y) => x.id.localeCompare(y.id)); return P.map(p => { const w = a.filter(d => isYm(d.id) ? duesOf(p, d) === 'n' : d.who.includes(p.id) && !d.paid?.[p.id]).map(d => ({ k: isYm(d.id) ? '회비' : ['벌금', '기타'].includes(d.kind) ? d.kind : '리그비', t: isYm(d.id) ? `${d.id.slice(0, 4) === today().slice(0, 4) ? '' : d.id.slice(2, 4) + '년 '}${+d.id.slice(5)}월 회비` : d.title, amt: d.amount })); return { p, w, amt: sum(w, x => x.amt) }; }).filter(x => x.w.length); };
 function oweTable(a = owes()) {
-  if (!a.length) return h`<p class="good">밀린 돈이 없어요.</p>`; const K = ['회비', '리그비', '벌금'].filter(k => a.some(o => o.w.some(x => x.k === k))), many = k => k === '회비' || new Set(a.flatMap(o => o.w.filter(x => x.k === k).map(x => x.t))).size > 1, s = (o, k) => sum(o.w.filter(x => x.k === k), x => x.amt);
+  if (!a.length) return h`<p class="good">밀린 돈이 없어요.</p>`; const K = ['회비', '리그비', '벌금', '기타'].filter(k => a.some(o => o.w.some(x => x.k === k))), many = k => k === '회비' || new Set(a.flatMap(o => o.w.filter(x => x.k === k).map(x => x.t))).size > 1, s = (o, k) => sum(o.w.filter(x => x.k === k), x => x.amt);
   return h`<table class="ow"><thead><tr><th class="name">이름</th>${K.map(k => h`<th>${k}</th>`)}<th>합계</th></tr></thead><tbody>${a.map(o => h`<tr class="${o.p.id === ME.p ? 'me' : ''}"><td class="name">${o.p.name}<small>${o.w.filter(x => many(x.k)).map(x => x.t).join(', ')}</small></td>${K.map(k => h`<td>${s(o, k) ? n0(s(o, k)) : '-'}</td>`)}<td class="hot">${n0(o.amt)}</td></tr>`)}</tbody><tfoot><tr><td class="name">${a.length}명</td>${K.map(k => h`<td>${n0(sum(a, o => s(o, k)))}</td>`)}<td class="hot">${n0(sum(a, o => o.amt))}</td></tr></tfoot></table>`;
 }
 // 한 해의 이월금, 수입, 지출. 회비는 몇 월 회비인지로, 리그비와 벌금은 들어온 날(at)로 나눈다
@@ -737,6 +828,11 @@ function message(k, arg) {
   if (k === 'uven') return ['업체 전달 문구', Uniform.vendor(ready())];
   if (k === 'uxls') return ['엑셀용 표 (복사해서 셀에 붙여 넣기)', Uniform.sheet(ready())];
   if (k === 'rxls') { const { T, title } = recNow(), on = S.seg.rec, C = on === 'pit' ? PC : BC, a = on === 'pit' ? T.pit : T.bat.slice().sort((x, y) => y.PA - x.PA); return [`${title} ${on === 'pit' ? '투수' : '타자'} 기록 (복사해서 셀에 붙여 넣기)`, [['선수', '번호', ...C.map(c => c[1])], ...a.map(r => [r.name, r.no, ...C.map(c => c[2](r))])].map(x => x.join('\t')).join('\n')]; }
+  if (k === 'pask' || k === 'pres') {
+    const x = polls().find(y => y.id === arg), t = ptally(x), W = pword(x), nm = p => { const m = ans(x, p.id).m; return p.name + (m ? `(${m})` : ''); }, info = [x.d && `일시: ${wd(x.d)}${x.tm ? ' ' + x.tm : ''}`, x.pl && `장소: ${x.pl}`, x.cost > 0 && `${x.k === 'league' ? '1인 리그비' : '1인 예상 비용'}: ${won(x.cost)}`, x.m].filter(Boolean).join('\n');
+    if (k === 'pask') { const any = players().some(p => psay(x, ans(x, p.id))); return ['투표 요청', `[러버덕스] ${x.t} 투표 부탁드립니다.${info ? '\n\n' + info : ''}${x.o.length ? `\n\n${x.q || '보기'}${x.mu ? ' (여러 개 가능)' : ''}\n${x.o.map((o, i) => `${i + 1}. ${o.t}`).join('\n')}` : ''}${any && t.left.length ? `\n\n아직 답이 남은 분: ${t.left.map(p => p.name).join(', ')}` : ''}\n\n투표는 ${wd(x.z)} 밤까지 받습니다.\n투표하기: ${location.origin}`]; }
+    return ['투표 결과', `[러버덕스] ${x.t} 투표 결과${info ? '\n' + info : ''}${x.att ? '\n\n' + ['yes', 'no', 'maybe'].filter(y => t[y].length).map(y => `■ ${W[y]} ${t[y].length}명\n${t[y].map(nm).join(', ')}`).join('\n\n') : ''}${x.o.length ? `\n\n■ ${x.q || '고른 결과'}\n${t.o.slice().sort((a, b) => b.who.length - a.who.length).map(o => `${o.t} ${o.who.length}명${o.who.length ? ` (${o.who.map(p => p.name).join(', ')})` : ''}`).join('\n')}` : ''}${t.left.length ? `\n\n■ 답 없음 ${t.left.length}명\n${t.left.map(p => p.name).join(', ')}` : ''}`];
+  }
   const g = cur(), T = g && `${md(g.d)}(${dow(g.d)}) ${g.t} vs ${g.opp}`, pl = g?.place ? `\n장소: ${g.place}` : '';
   if (k === 'ask') {
     const w = win(g), W = week(g), C = W.map(tally), many = W.length > 1, any = C.some(c => c.yes.length + c.no.length + c.maybe.length), has = (c, f, p) => c[f].some(x => x.id === p.id), who = f => players().filter(p => C.some(c => has(c, f, p))).map(p => p.name + (many && !C.every(c => has(c, f, p)) ? `(${W.filter((x, i) => has(C[i], f, p)).map(x => x.d === g.d && W.every(z => z.d === g.d) ? x.t : `${md(x.d)} ${x.t}`).join(', ')})` : '')), no = who('none'), mb = who('maybe');
@@ -762,7 +858,9 @@ function paint(now) {
   if (!tabsOf(S.view).some(t => t[0] === S.tab)) S.tab = 'game';
   $('#sw').hidden = !isStaff(); $('#v-staff').textContent = isHead() || !isStaff() ? '운영진' : '총무'; document.querySelector('.bar').classList.toggle('none', !inn);
   $('#who').innerHTML = val(ME.uid ? h`<span>${pn(ME.p) !== '(삭제된 선수)' ? pn(ME.p) : ME.name || ME.nick || '카카오 로그인'}${inn && ME.role !== 'team' ? ' · ' + ROLE[ME.role] : ''}</span><button data-a="logout">로그아웃</button>` : ''); $('#v-team').setAttribute('aria-pressed', S.view === 'team'); $('#v-staff').setAttribute('aria-pressed', S.view === 'staff');
-  const tabs = !inn ? [] : tabsOf(S.view).map(([k, t]) => h`<button data-a="tab" data-v="${k}" ${S.tab === k ? new Raw('aria-current="page"') : ''}>${t}</button>`);
+  // 내가 답할 것이 남아 있으면 메뉴와 "팀원" 단추에 숫자를 붙인다
+  const left = inn ? todo(ME.p) : 0, dot = left > 0 && h`<i class="dot" aria-label="답할 투표 ${left}개">${left}</i>`; $('#v-team').innerHTML = val(h`팀원${S.view === 'staff' && dot}`);
+  const tabs = !inn ? [] : tabsOf(S.view).map(([k, t]) => h`<button data-a="tab" data-v="${k}" ${S.tab === k ? new Raw('aria-current="page"') : ''}>${t}${S.view === 'team' && k === 'game' && dot}</button>`);
   const nav = $('#tabs'), nh = val(tabs); nav.classList.toggle('many', tabs.length > 6); if (nav._h !== nh) { nav.innerHTML = nav._h = nh; }
   const a = document.activeElement, key = a && app.contains(a) ? a.id ? '#' + CSS.escape(a.id) : a.dataset.a ? `[data-a="${a.dataset.a}"][data-v="${CSS.escape(a.dataset.v || '')}"]${a.dataset.p ? `[data-p="${CSS.escape(a.dataset.p)}"]` : ''}` : '' : '', ss = a?.selectionStart;
   const sx = [...app.querySelectorAll('.scroll,.strip')].map(e => e.scrollLeft);
@@ -807,9 +905,45 @@ const A = {
   mlink(v) { const p = S.f['mp_' + v] ?? D.members[v].p, o = p && linked(p); if (o && o.id !== v) return toast('이미 다른 사람과 연결된 선수예요.'); S.f = { upaste: S.f.upaste }; S.ed = ''; save('members/' + v, { ...D.members[v], p }).then(x => x && toast('저장했어요.')); },
   async dbload(f) { try { const all = JSON.parse(await f.text()); if (!Object.keys(all).some(k => k.startsWith('players/'))) throw 0; toast('자료를 넣고 있어요.'); toast(`${await db.load(all)}개를 넣었어요.`); } catch (e) { toast(e?.code === 'permission-denied' ? '감독 권한으로 로그인해야 넣을 수 있어요.' : '자료 파일을 읽지 못했어요.'); } },
   view(v) { S.view = v; S.tab = 'game'; S.vp = null; go(); setHash(); paint(true); }, seg(v, p) { S.seg[p] = v; if (p === 'rec') S.tm = ''; paint(true); }, cset(v, p) { S[p] = v; paint(true); }, low() { S.low = !S.low; paint(true); },
-  undo() { const x = undo; if (!x) return; toast('되돌리고 있어요.'); const [c, i] = x[0].split('/'); save(x[0], typeof x[1] === 'function' ? x[1](D[c][i]) : x[1]).then(k => k && toast('원래대로 되돌렸어요.')); },
+  undo() { const x = undo; if (!x) return; toast('되돌리고 있어요.'); if (typeof x === 'function') return x().then(k => k && toast('원래대로 되돌렸어요.')); const [c, i] = x[0].split('/'); save(x[0], typeof x[1] === 'function' ? x[1](D[c][i]) : x[1]).then(k => k && toast('원래대로 되돌렸어요.')); },
   vcyc(_, p) { const id = cur().id + '__' + p, o = D.votes[id], v = { yes: 'no', no: 'maybe', maybe: o?.m ? 'yes' : '' }[o?.v] ?? 'yes'; save('votes/' + id, v ? { g: cur().id, p, v, m: o?.m || '', at: Date.now(), by: ME.uid } : null).then(k => k && toast(`${pn(p)} ${VT[o?.v] || '미응답'} → ${VT[v] || '미응답'}`, ['votes/' + id, o || null])); },
-  tab(v) { S.tab = v; S.vp = null; if (v === 'rec' && S.seg.rec === 'in') S.seg.rec = 'rank'; S.tm = ''; go(); setHash(); paint(true); scrollTo(0, 0); },
+  // 모임·기타 투표. 답은 한 사람 칸만 바꿔 저장한다
+  pput(id, p, a) { return part('polls/' + id, { a: { [p]: { v: a.v || '', c: a.c || [], m: a.m || '', at: Date.now(), by: ME.uid } } }); },
+  pans(id, p, f) {
+    const x = polls().find(y => y.id === id); if (!p || !x) return; if (S.view === 'team' && pend(x)) { paint(true); return toast('마감한 투표예요.'); }
+    const o = ans(x, p), a = f(x, { ...o }); S.pv = id; const mine = S.view === 'team';
+    A.pput(id, p, a).then(k => { if (!k) return; const y = polls().find(z => z.id === id), ok = y && full(y, p), n = todo(p); toast(mine ? ok ? `답을 저장했어요: ${psay(y, ans(y, p))}.${n ? ` 투표 ${n}개가 더 남았어요.` : ''}` : a.v ? '보기도 골라 주세요.' : a.c.length ? `${pword(x).yes} 여부도 골라 주세요.` : '아직 고른 것이 없어요.' : `${pn(p)}: ${psay(x, a) || '답 없음'}`, mine ? null : () => A.pput(id, p, o)); });
+  },
+  pvote(v, p) { const [k, id] = v.split('|'); A.pans(id, p, (x, a) => ({ ...a, v: k, c: k === 'no' ? [] : a.c })); },
+  ppick(v, p) { const [i, id] = v.split('|'); A.pans(id, p, (x, a) => ({ ...a, c: x.mu ? a.c.includes(i) ? a.c.filter(y => y !== i) : [...a.c, i] : [i] })); },
+  pnone(id, p) { A.pans(id, p, () => ({ v: '', c: [], m: '' })); },
+  pmemo(id, p) { const x = polls().find(y => y.id === id), m = (S.f['pm_' + id] ?? '').trim(); if (!x) return; if (pend(x)) return toast('마감한 투표예요.'); S.pv = id; const a = ans(x, p); if (S.f['pm_' + id] == null) return toast('한마디를 적어 주세요.'); delete S.f['pm_' + id]; A.pput(id, p, { ...a, m }).then(k => k && toast('한마디를 저장했어요.')); },
+  pwho(v) { S.pp = S.pp === v ? '' : v; paint(true); },
+  popen(v) { S.pv = v; S.pp = ''; paint(true); },
+  pgo(v) { S.tab = S.view === 'team' ? 'game' : 'collect'; go(); S.seg[S.view === 'team' ? 'team' : 'col'] = S.view === 'team' ? '1' : '3'; S.pv = v; S.pp = ''; setHash(); paint(true); setTimeout(() => $('#pl_' + CSS.escape(v))?.scrollIntoView({ block: 'start' }), 0); },
+  pnew() { S.tab = 'collect'; go(); S.seg.col = '3'; setHash(); A.pform(''); scrollTo(0, 0); },
+  pform(id) { const x = id ? polls().find(y => y.id === id) : null; S.f = {}; S.form = 'poll:' + id; S.po = x?.o.length ? x.o.map(o => ({ ...o })) : [{ i: uid(), t: '' }, { i: uid(), t: '' }]; paint(true); setTimeout(() => $('.pf')?.scrollIntoView({ block: 'nearest' }), 0); },
+  pkind2(k) { const keepT = S.f.p_t != null && !Object.values(PKD).some(x => x.t === S.f.p_t) ? { p_t: S.f.p_t } : {}, f = S.f; S.f = { ...Object.fromEntries(Object.entries(f).filter(([y]) => /^(po_|p_(d|tm|pl|m|z)$)/.test(y))), ...keepT, p_k: k }; paint(true); },
+  ptog(n, on) { S.f['p_' + n] = !!on; paint(true); },
+  pmore() { if (S.po.length >= 12) return toast('보기는 12개까지 넣을 수 있어요.'); S.po.push({ i: uid(), t: '' }); paint(true); $('#po_' + S.po[S.po.length - 1].i)?.focus(); },
+  pless(i, id) { const x = id && polls().find(y => y.id === id); if (x && players().some(p => ans(x, p.id).c.includes(i))) return toast('이미 고른 사람이 있는 보기예요. 이름만 바꿀 수 있어요.'); if (S.po.length <= 2) return toast('보기는 두 개 이상 있어야 해요.'); S.po = S.po.filter(o => o.i !== i); paint(true); },
+  pollsave(id) {
+    const o = id ? polls().find(x => x.id === id) : null, k = S.f.p_k ?? o?.k ?? 'meal', K = PKD[k], v = (n, z = '') => String(S.f['p_' + n] ?? o?.[n] ?? z).trim(), att = S.f.p_att ?? (o ? !!o.att : !!K.att), pick = S.f.p_pick ?? (o ? o.o.length > 0 : !!K.pick), mu = S.f.p_mu ?? (o ? !!o.mu : !!K.mu);
+    const op = pick ? S.po.map(x => ({ i: x.i, t: (S.f['po_' + x.i] ?? x.t).trim() })).filter(x => x.t) : [], t = v('t', K.t), z = v('z', plus(today(), 4)), d = v('d');
+    if (!t) return toast('제목을 적어 주세요.'); if (!att && !pick) return toast('참석 여부나 보기 고르기 가운데 하나는 켜 주세요.'); if (pick && op.length < 2) return toast('보기를 두 개 이상 적어 주세요.'); if (new Set(op.map(x => x.t)).size < op.length) return toast('같은 보기가 두 번 들어 있어요.');
+    const lost = o && o.o.find(x => !op.some(y => y.i === x.i) && players().some(p => ans(o, p.id).c.includes(x.i))); if (lost) return toast(`"${lost.t}"은(는) 이미 고른 사람이 있어서 뺄 수 없어요.`);
+    if (!/^\d{4}-\d\d-\d\d$/.test(z)) return toast('마감일을 골라 주세요.'); if (!o && z < today()) return toast('마감일이 이미 지났어요.'); if (d && z > d) return toast('마감일은 모이는 날짜보다 늦을 수 없어요.');
+    const b = { k, t, m: v('m'), att, q: pick ? v('q', K.q) : '', o: op, mu: pick && mu, d, tm: v('tm'), pl: v('pl'), cost: att ? Math.max(0, +v('cost') || 0) : 0, z }, n = id || uid();
+    S.form = ''; S.f = {}; S.pv = n; (o ? part('polls/' + n, { ...b, ...(z >= today() && o.z < today() ? { end: false } : {}) }) : save('polls/' + n, { ...b, a: {}, at: Date.now(), by: ME.uid })).then(x => x && toast(o ? '고쳤어요.' : '투표를 올렸어요. 요청 문구를 단톡방에 보내 주세요.'));
+  },
+  pstop(id) { const x = polls().find(y => y.id === id), on = !pend(x), b = on ? { end: true } : { end: false, z: x.z < today() ? today() : x.z }; part('polls/' + id, b).then(k => k && toast(on ? '마감했어요.' : `다시 열었어요. ${wd(b.z)} 밤까지 받아요.`, () => part('polls/' + id, { end: !!x.end, z: x.z }))); },
+  pdel(id) { if (arm('x' + id)) { S.pv = ''; save('polls/' + id, null).then(k => k && toast('삭제했어요.')); } },
+  // 참석자를 대상으로 총무의 걷을 돈을 만든다. 리그 투표면 리그비, 나머지는 기타
+  pbill(id) {
+    const x = polls().find(y => y.id === id), go2 = b => { S.tab = 'money'; go(); S.seg.money = '3'; S.bl = b; setHash(); paint(true); scrollTo(0, 0); }; if (D.dues[x.bill]) return go2(x.bill); if (!arm('b' + id)) return;
+    const n = 'c' + uid(), who = ptally(x).yes.map(p => p.id); Promise.all([save('dues/' + n, { kind: x.k === 'league' ? '리그비' : '기타', title: x.t.slice(0, 30), d: today(), amount: x.cost || 0, who, paid: {} }), part('polls/' + id, { bill: n })]).then(r => r.every(Boolean) && toast(x.cost ? `${who.length}명에게 ${won(x.cost)}씩 걷도록 만들었어요.` : `${who.length}명을 넣었어요. 1인 금액을 저장해 주세요.`)); go2(n);
+  },
+  tab(v) { S.tab = v; S.vp = null; S.pv = ''; S.pp = ''; if (v === 'rec' && S.seg.rec === 'in') S.seg.rec = 'rank'; S.tm = ''; go(); setHash(); paint(true); scrollTo(0, 0); },
   paste() { A.tab('rec'); S.seg.rec = 'in'; paint(true); },
   ry(v) { S.ry = v; paint(true); }, rl(v) { S.rl = v; paint(true); }, rset(v) { [S.ry, S.rl] = v.split('|'); paint(true); }, oy(v) { S.oy = v; S.bp = ''; paint(true); }, ol(v) { S.ol = v; S.div = ''; S.bp = ''; paint(true); },
   dy(v) { S.dy = v; paint(true); }, mp(v) { S.mp = v; paint(true); }, pick(v) { S.gid = v; go(); paint(true); }, calgo(v) { A.tab('game'); A.pick(v); scrollTo(0, 0); }, cy(v) { S.cy = v; paint(true); }, cm(v) { S.cm = v; paint(true); }, opp(v) { S.opp = v; S.bp = S.div = S.ol = S.oy = ''; go(); paint(true); }, bp(v) { S.bp = v; paint(true); }, div(v) { S.div = v; S.bp = ''; paint(true); }, sort(v, p) { const [c, d] = S.so[p]; S.so[p] = [v, c === v ? -d : v === 'rk' || v === 'name' ? 1 : -1]; paint(true); },
@@ -1006,7 +1140,7 @@ document.addEventListener('pointermove', e => {
 const end = e => { const x = dg; dg = null; if (x?.g) { x.g.remove(); x.t?.classList.remove('over'); dragged = true; setTimeout(() => dragged = false, 80); if (e.type === 'pointerup' && x.t) place(x.p, x.t.dataset.drop); } setTimeout(() => { down = false; if (dirty) paint(); }, 80); };
 document.addEventListener('pointerup', end); document.addEventListener('pointercancel', end);
 addEventListener('hashchange', fromHash);
-document.addEventListener('toggle', e => { if (e.target.id === 'lg') S.lg = e.target.open; if (e.target.id === 'kb') S.kb = e.target.open; }, true); // 다시 그려도 펼친 채로 둔다
+document.addEventListener('toggle', e => { if (e.target.id === 'lg') S.lg = e.target.open; if (e.target.id === 'kb') S.kb = e.target.open; if (e.target.dataset?.keep != null) S.open[e.target.id] = e.target.open; }, true); // 다시 그려도 펼친 채로 둔다
 
 /* ---------- 시작 ---------- */
 const note = m => { $('#note').textContent = m || ''; $('#note').hidden = !m; };
@@ -1020,7 +1154,7 @@ function connect() {
   const add = want.filter(c => !subs[c]); wait = new Set([...wait].filter(c => want.includes(c)).concat(add)); clearTimeout(slow);
   if (wait.size) { loaded = false; slow = setTimeout(() => note('자료를 불러오는 데 오래 걸리고 있어요. 연결을 확인해 주세요.'), 10000); }
   const got = c => { if (!subs[c]) return; wait.delete(c); if (!wait.size && !loaded) { clearTimeout(slow); loaded = true; if (/오래 걸리/.test($('#note').textContent)) note(''); } };
-  add.forEach(c => { subs[c] = () => {}; const off = db.watch(c, (docs, cached) => { D[c] = docs; delete deny[c]; stale(); if (!cached || Object.keys(docs).length) got(c); paint(); }, () => { got(c); if (ME.role === 'team' && ['dues', 'ledger'].includes(c)) { deny[c] = 1; delete subs[c]; } else note('일부 자료를 불러오지 못했어요. 새로 열어 주세요.'); paint(); }); if (subs[c]) subs[c] = off; });
+  add.forEach(c => { subs[c] = () => {}; const off = db.watch(c, (docs, cached) => { D[c] = docs; delete deny[c]; stale(); if (!cached || Object.keys(docs).length) got(c); paint(); }, () => { got(c); if (c === 'polls' || ME.role === 'team' && ['dues', 'ledger'].includes(c)) { deny[c] = 1; delete subs[c]; } else note('일부 자료를 불러오지 못했어요. 새로 열어 주세요.'); paint(); }); if (subs[c]) subs[c] = off; });
   if (!wait.size) loaded = true;
   paint(true);
 }
