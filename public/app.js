@@ -573,6 +573,14 @@ const eun = s => { const c = s.charCodeAt(s.length - 1) - 44032; return s + (c >
 // 운영진이 직접 넣은 KBO 기록이 있으면 그것을, 없으면 앱에 들어 있는 기록을 쓴다
 // 선수 사진은 앱에 넣지 않고 선수 페이지로만 잇는다. 번호는 KBO와 네이버가 같다
 const nav1 = q => `https://m.sports.naver.com/player/index?playerId=${q.id}&category=kbo`, who = q => q.id ? h`<a href="${nav1(q)}" target="_blank" rel="noopener">${q.name}</a>` : q.name;
+// 나와 닮은 선수를 겹친 오각형. 바깥쪽일수록 자기 리그에서 앞서고, 안쪽 선이 리그 중간이다
+const radar = (ax, me, he) => {
+  const X = 160, Y = 138, R = 88, n = ax.length, at = (i, t) => { const q = -Math.PI / 2 + i * 2 * Math.PI / n, r = R * (.1 + .9 * (100 - t) / 99); return [X + r * Math.cos(q), Y + r * Math.sin(q)].map(v => +v.toFixed(1)); };
+  const line = f => ax.map((x, i) => at(i, f(x)).join(',')).join(' '), tx = [[X, 20, 'middle'], [251, 104, 'start'], [X + 64, 230, 'middle'], [X - 64, 230, 'middle'], [69, 104, 'end']];
+  return h`<figure class="rad"><figcaption><span><i></i>${me}</span><span><i class="he"></i>${he}</span></figcaption>
+  <svg viewBox="0 0 320 254" role="img" aria-label="자기 리그에서 상위 몇 %인지 비교. ${ax.map(x => `${x.s} ${me} ${x.me}%, ${he} ${x.he}%`).join('. ')}"><polygon class="gr" points="${line(() => 1)}"/>${ax.map((x, i) => { const [a, b] = at(i, 1); return h`<line class="gr" x1="${X}" y1="${Y}" x2="${a}" y2="${b}"/>`; })}<polygon class="he" points="${line(x => x.he)}"/><polygon class="mid" points="${line(() => 50)}"/><polygon class="me" points="${line(x => x.me)}"/>${ax.map((x, i) => { const [a, b] = at(i, x.me), [c, d] = at(i, x.he); return h`<circle class="he" cx="${c}" cy="${d}" r="4"/><circle class="me" cx="${a}" cy="${b}" r="4"/>`; })}
+  ${ax.map((x, i) => h`<text x="${tx[i][0]}" y="${tx[i][1]}" text-anchor="${tx[i][2]}"><tspan class="n">${x.s}</tspan><tspan x="${tx[i][0]}" dy="17"><tspan class="m">${x.me}%</tspan> · ${x.he}%</tspan></text>`)}</svg></figure>`;
+};
 const kbo = () => D.base.kbo?.rows ? D.base.kbo : window.KBO;
 function vMe() {
   const bat = y => team(US, { ys: [y] }).bat, mates = players().filter(p => team(US).bat.some(r => r.name === p.name)), pid = isStaff() && D.players[S.mp] ? S.mp : D.players[ME.p] ? ME.p : isStaff() ? (mates.find(p => p.name === ME.name) || mates[0])?.id : '', p = D.players[pid];
@@ -597,8 +605,10 @@ function vMe() {
   <section class="stk p1"><h2>팀과 리그에서 내 위치</h2><div class="myax"><div class="ax hd"><span></span><span class="tr2"><em>열위</em><em>리그 중간</em><em>우위</em></span><span>팀 · 리그</span></div>${R.map(x => { const d = Math.max(-50, Math.min(50, 50 - x.top)); return h`<div class="ax"><span><b>${x.n}</b><small>${fmt(x)}</small></span><span class="tr2" role="img" aria-label="리그 상위 ${x.top}%"><i class="${x.top <= 33 ? 'up' : x.top >= 67 ? 'dn' : ''}" style="${d >= 0 ? `left:50%;width:${Math.max(d, 1.5)}%` : `right:50%;width:${-d}%`}"></i></span><span><b>${x.rank}위</b><small>상위 ${x.top}%</small></span></div>`; })}</div>
   <p class="sub">팀은 ${My.MIN}타석 이상 ${X.T}명, 리그는 ${y}년 같은 조 ${P.n}팀의 ${My.MIN}타석 이상 타자 ${X.P}명과 견줬어요.</p></section>
   <section class="stk p2">${b && h`<h2>나와 닮은 ${KB.year} KBO 타자</h2><div class="mykb"><p>${GN[b.pos] || 'KBO 타자'}</p><b>${b.name}</b><p>${line(b)}</p></div>
-  <p>${wa(b.like[0].s)} ${b.like[1].s}에서 가장 닮았고, ${eun(b.like[4].s)} 차이가 있어요.</p>
-  <table class="myt"><thead><tr><th class="name">자기 리그에서</th><th>${p.name}</th><th>${b.name}</th></tr></thead><tbody>${b.ax.map(x => h`<tr><td class="name">${x.s}</td><td>상위 ${x.me}%</td><td>상위 ${x.he}%</td></tr>`)}</tbody></table>
+  ${radar(b.ax, p.name, b.name)}
+  <p>${wa(b.like[0].s)} ${b.like[1].s}에서 가장 닮았고, ${eun(b.like[4].s)} 달라요.</p>
+  <p class="sub">숫자는 자기 리그에서 상위 몇 %인지예요. 바깥쪽일수록 앞서고, 안쪽 오각형이 리그 중간이에요.</p>
+  <details class="rt"><summary class="sub">표로 보기</summary><table class="myt"><thead><tr><th class="name">자기 리그에서</th><th>${p.name}</th><th>${b.name}</th></tr></thead><tbody>${b.ax.map(x => h`<tr><td class="name">${x.s}</td><td>상위 ${x.me}%</td><td>상위 ${x.he}%</td></tr>`)}</tbody></table></details>
   ${b.id && h`<div class="lnks"><a class="lnk" href="${nav1(b)}" target="_blank" rel="noopener">네이버 선수 페이지</a><a class="lnk" href="https://www.koreabaseball.com/Record/Player/HitterDetail/Total.aspx?playerId=${b.id}" target="_blank" rel="noopener">KBO 공식 페이지</a></div>`}
   <p><b>다음으로 닮은 타자</b> ${K.more.map((q, i) => h`${i ? ', ' : ''}${who(q)}`)}</p>${K.same && ![b, ...K.more].some(q => q.name === K.same.name) && h`<p><b>${GN[gk]} 중에서는</b> ${who(K.same)}</p>`}
   <p class="sub">${r.PA}타석으로 견준 재미용 비교예요. 경기가 쌓이면 바뀔 수 있어요.</p>`}

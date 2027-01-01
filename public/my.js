@@ -18,7 +18,8 @@
   // 값이 나보다 좋은 사람 수 + 1. 같은 값은 같은 순위
   const place = (a, v) => 1 + a.filter(x => x > v + 1e-9).length;
   // 상위 몇 %. 1등이어도 0%가 되지 않게 올림한다
-  const top = (a, v) => { a = a.filter(Number.isFinite); return Math.max(1, Math.round(place(a, v) / a.length * 100)); };
+  // 상위 몇 %를 셀 수 없는 사람(출루가 없어 도루 비율이 없는 경우)은 맨 뒤로 본다
+  const top = (a, v) => { a = a.filter(Number.isFinite); return Math.min(100, Math.max(1, Math.round(place(a, Number.isFinite(v) ? v : -Infinity) / a.length * 100))); };
 
   function standing(me, team, pool) {
     const T = team.filter(r => r.PA >= MIN), P = pool.filter(r => r.PA >= MIN);
@@ -33,7 +34,9 @@
     const mix = (x, i, r) => { const b = x.b(r); return (x.a(r) + lg[i] * MIX) / (b + MIX); }, A = W.map((x, i) => dist(P.map(r => mix(x, i, r)))), B = W.map(x => dist(Q.map(r => rate(x, r))));
     const mine = W.map((x, i) => cap(sgn(x) * (mix(x, i, me) - A[i].m) / A[i].s)), zs = Q.map(q => ({ q, z: W.map((x, i) => cap(sgn(x) * (rate(x, q) - B[i].m) / B[i].s)) }));
     const near = zs.map(({ q, z }) => ({ q, z, d: Math.sqrt(sum(z.map((v, i) => (v - mine[i]) ** 2), v => v)) })).sort((a, b) => a.d - b.d);
-    const say = o => o && { ...o.q, avg: o.q.H / o.q.AB, obp: (o.q.H + o.q.BB + o.q.HBP) / o.q.PA, d: o.d, z: o.z, like: W.map((x, i) => ({ s: x.s, gap: Math.abs(o.z[i] - mine[i]), hi: mine[i] + o.z[i] })).sort((a, b) => a.gap - b.gap), ax: W.map((x, i) => { const g = r => sgn(x) * rate(x, r); return { k: x.k, s: x.s, me: top(P.map(g), g(me)), he: top(Q.map(g), g(o.q)) }; }) };
+    // ax는 그림과 표에 나오는 상위 %. 닮은 점과 다른 점(like)도 같은 숫자로 골라 그림과 말이 어긋나지 않게 한다
+    const say = o => { if (!o) return o; const ax = W.map((x, i) => { const g = r => sgn(x) * rate(x, r); return { k: x.k, s: x.s, me: top(P.map(g), g(me)), he: top(Q.map(g), g(o.q)), z: Math.abs(o.z[i] - mine[i]) }; });
+      return { ...o.q, avg: o.q.H / o.q.AB, obp: (o.q.H + o.q.BB + o.q.HBP) / o.q.PA, d: o.d, z: o.z, ax, like: ax.map(x => ({ s: x.s, gap: Math.abs(x.me - x.he), z: x.z })).sort((a, b) => a.gap - b.gap || a.z - b.z) }; };
     return { best: say(near[0]), more: near.slice(1, 3).map(say), same: grp && say(near.find(o => o.q.pos === grp)), mine, n: Q.length };
   }
   // 직접 모은 KBO 기록 표를 읽는다. 첫 줄이 항목 이름이고, 탭이나 쉼표로 나뉜 표면 된다. 표를 여러 개 이어 붙이면 이름(과 팀)으로 합친다
