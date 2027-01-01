@@ -571,6 +571,8 @@ const grpOf = a => { const c = {}; a.forEach(([k, n]) => GRP[k] && (c[GRP[k]] = 
 const pool = y => keep('pool|' + y, () => { const ts = []; peers().filter(p => p.season === y).forEach(p => p.teams.forEach(t => ts.some(z => same(z, t)) || ts.push(t))); return { n: ts.length, a: ts.flatMap(t => team(t, { ys: [y] }).bat.map(r => ({ ...r, tm: t }))) }; });
 const eun = s => { const c = s.charCodeAt(s.length - 1) - 44032; return s + (c >= 0 && c % 28 ? '은' : '는'); }, wa = s => { const c = s.charCodeAt(s.length - 1) - 44032; return s + (c >= 0 && c % 28 ? '과' : '와'); };
 // 운영진이 직접 넣은 KBO 기록이 있으면 그것을, 없으면 앱에 들어 있는 기록을 쓴다
+// 선수 사진은 앱에 넣지 않고 선수 페이지로만 잇는다. 번호는 KBO와 네이버가 같다
+const nav1 = q => `https://m.sports.naver.com/player/index?playerId=${q.id}&category=kbo`, who = q => q.id ? h`<a href="${nav1(q)}" target="_blank" rel="noopener">${q.name}</a>` : q.name;
 const kbo = () => D.base.kbo?.rows ? D.base.kbo : window.KBO;
 function vMe() {
   const bat = y => team(US, { ys: [y] }).bat, mates = players().filter(p => team(US).bat.some(r => r.name === p.name)), pid = isStaff() && D.players[S.mp] ? S.mp : D.players[ME.p] ? ME.p : isStaff() ? (mates.find(p => p.name === ME.name) || mates[0])?.id : '', p = D.players[pid];
@@ -597,8 +599,8 @@ function vMe() {
   <section class="stk p2">${b && h`<h2>나와 닮은 ${KB.year} KBO 타자</h2><div class="mykb"><p>${GN[b.pos] || 'KBO 타자'}</p><b>${b.name}</b><p>${line(b)}</p></div>
   <p>${wa(b.like[0].s)} ${b.like[1].s}에서 가장 닮았고, ${eun(b.like[4].s)} 차이가 있어요.</p>
   <table class="myt"><thead><tr><th class="name">자기 리그에서</th><th>${p.name}</th><th>${b.name}</th></tr></thead><tbody>${b.ax.map(x => h`<tr><td class="name">${x.s}</td><td>상위 ${x.me}%</td><td>상위 ${x.he}%</td></tr>`)}</tbody></table>
-  ${b.id && h`<a class="lnk" href="https://www.koreabaseball.com/Record/Player/HitterDetail/Total.aspx?playerId=${b.id}" target="_blank" rel="noopener">${b.name} KBO 공식 페이지 열기</a>`}
-  <p><b>다음으로 닮은 타자</b> ${K.more.map(q => q.name).join(', ')}</p>${K.same && ![b, ...K.more].some(q => q.name === K.same.name) && h`<p><b>${GN[gk]} 중에서는</b> ${K.same.name}</p>`}
+  ${b.id && h`<div class="lnks"><a class="lnk" href="${nav1(b)}" target="_blank" rel="noopener">네이버 선수 페이지</a><a class="lnk" href="https://www.koreabaseball.com/Record/Player/HitterDetail/Total.aspx?playerId=${b.id}" target="_blank" rel="noopener">KBO 공식 페이지</a></div>`}
+  <p><b>다음으로 닮은 타자</b> ${K.more.map((q, i) => h`${i ? ', ' : ''}${who(q)}`)}</p>${K.same && ![b, ...K.more].some(q => q.name === K.same.name) && h`<p><b>${GN[gk]} 중에서는</b> ${who(K.same)}</p>`}
   <p class="sub">${r.PA}타석으로 견준 재미용 비교예요. 경기가 쌓이면 바뀔 수 있어요.</p>`}
   <details><summary class="sub">어떻게 견주나요</summary><p class="sub">사회인 리그와 KBO는 숫자 크기가 달라서, 각자 자기 리그 안에서 얼마나 앞서는지로 바꿔 견줘요. 타율, 장타(장타율에서 타율을 뺀 값), 볼넷·사구 비율, 삼진 비율, 출루당 도루 다섯 가지가 가장 비슷한 타자를 찾아요. 타석이 적은 기록은 리그 평균 ${My.MIN}타석을 섞어 과장을 줄여요. 도루 순위는 출루 한 번에 몇 개를 했는지로 매겨요. 수비 기록은 없어서 자리만 보여 드려요.</p><p class="sub">${KB === window.KBO ? h`KBO 기록은 위키백과 선수 문서(CC BY-SA 4.0)의 ${KB.year}년 성적에, 거기 없는 9명을 네이버 스포츠 기록 화면을 보고 더한 것이에요. 300타석 이상 ${K?.n}명이고, 빠진 선수가 있을 수 있어요.` : h`KBO 기록은 운영진이 ${md(KB.at)}에 넣은 ${KB.year}년 타자 ${K?.n}명이에요.`}</p></details></section>
   <section class="stk p3">${where || h`<div class="emp0">기록지에 자리가 적힌 경기가 아직 없어요.</div>`}${best && h`<p>${y}년 같은 조 ${GN[gk]} ${peersAt.length}명 중 <b>공격 상위 ${best}%</b></p>`}<p class="sub">기록지 타순표에 적힌 자리예요. 수비 기록은 아직 모으지 않아 자리만 보여 드려요.</p></section></div></div>`;
