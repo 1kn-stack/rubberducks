@@ -88,7 +88,7 @@ async function whoIs(req) {
   const t = /^Bearer ([\w-]+\.[\w-]+\.[\w-]+)$/.exec(req.headers.authorization || '')?.[1]; if (!t) return null;
   let uid; try { uid = JSON.parse(Buffer.from(t.split('.')[1], 'base64url')).sub; } catch { return null; } if (!/^kakao_\d+$/.test(uid)) return null;
   const project = mail().split('@')[1].split('.')[0], r = await fetch(`${HOST}projects/${project}/databases/(default)/documents/members/${uid}`, { headers: { Authorization: 'Bearer ' + t } }); if (!r.ok) return null;
-  const m = fields((await r.json()).fields); return m.ok === true ? { uid, p: m.p || '', role: m.role } : null;
+  const m = fields((await r.json()).fields); return { uid, ok: m.ok === true, p: m.p || '', role: m.role };
 }
 
 const equal = (a, b) => { const x = Buffer.from(String(a)), y = Buffer.from(String(b)); return x.length === y.length && crypto.timingSafeEqual(x, y); };
