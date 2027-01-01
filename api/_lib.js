@@ -66,6 +66,31 @@ async function readText(path, key) {
   return (await r.json()).fields?.[key]?.stringValue || '';
 }
 
+// Firestore REST 값 → 자바스크립트 값
+const plain = v => 'mapValue' in v ? fields(v.mapValue.fields) : 'arrayValue' in v ? (v.arrayValue.values || []).map(plain) : 'integerValue' in v ? +v.integerValue : 'nullValue' in v ? null : Object.values(v)[0];
+const fields = f => Object.fromEntries(Object.entries(f || {}).map(([k, v]) => [k, plain(v)]));
+const last = s => s.split('/').pop();
+// 모음 하나를 모두 읽거나(key 없이), 한 칸이 같은 문서만 읽는다. { 문서 이름: 내용 }
+async function readDocs(col, key, is) {
+  const { root, head } = await store(), structuredQuery = { from: [{ collectionId: col }], ...(key && { where: { fieldFilter: { field: { fieldPath: key }, op: 'EQUAL', value: value(is) } } }) };
+  const r = await fetch(HOST + root + ':runQuery', { method: 'POST', headers: head, body: JSON.stringify({ structuredQuery }) }); if (!r.ok) throw new Error('읽기 ' + r.status);
+  return Object.fromEntries((await r.json()).filter(x => x.document).map(x => [last(x.document.name), fields(x.document.fields)]));
+}
+async function readDoc(path) { const { root, head } = await store(), r = await fetch(HOST + root + '/' + path, { headers: head }); if (r.status === 404) return null; if (!r.ok) throw new Error('읽기 ' + r.status); return fields((await r.json()).fields); }
+// 문서를 새로 만든다. 이미 있으면 false. 같은 일을 두 번 하지 않게 먼저 자리를 잡을 때 쓴다
+async function claimDoc(path, d) {
+  const { root, head } = await store(), r = await fetch(HOST + root + ':commit', { method: 'POST', headers: head, body: JSON.stringify({ writes: [{ update: { name: root + '/' + path, fields: value(d).mapValue.fields }, currentDocument: { exists: false } }] }) });
+  if (r.ok) return true; if (r.status === 409) return false; throw new Error('저장 ' + r.status);
+}
+async function dropDocs(paths) { if (!paths.length) return; const { root, head } = await store(), r = await fetch(HOST + root + ':commit', { method: 'POST', headers: head, body: JSON.stringify({ writes: paths.map(p => ({ delete: root + '/' + p })) }) }); if (!r.ok) throw new Error('지우기 ' + r.status); }
+// 앱에서 온 사람이 누구인지 확인한다. 그 사람의 로그인 토큰으로 자기 회원 문서를 읽어 보는 방법이라, 가짜 토큰이면 Firestore가 거절한다
+async function whoIs(req) {
+  const t = /^Bearer ([\w-]+\.[\w-]+\.[\w-]+)$/.exec(req.headers.authorization || '')?.[1]; if (!t) return null;
+  let uid; try { uid = JSON.parse(Buffer.from(t.split('.')[1], 'base64url')).sub; } catch { return null; } if (!/^kakao_\d+$/.test(uid)) return null;
+  const project = mail().split('@')[1].split('.')[0], r = await fetch(`${HOST}projects/${project}/databases/(default)/documents/members/${uid}`, { headers: { Authorization: 'Bearer ' + t } }); if (!r.ok) return null;
+  const m = fields((await r.json()).fields); return m.ok === true ? { uid, p: m.p || '', role: m.role } : null;
+}
+
 const equal = (a, b) => { const x = Buffer.from(String(a)), y = Buffer.from(String(b)); return x.length === y.length && crypto.timingSafeEqual(x, y); };
 
-module.exports = { env, trouble, redirectUri, cookies, cookie, go, customToken, patchDoc, writeDocs, readText, equal, random: () => crypto.randomBytes(16).toString('hex') };
+module.exports = { env, trouble, redirectUri, cookies, cookie, go, customToken, patchDoc, writeDocs, readText, readDocs, readDoc, claimDoc, dropDocs, whoIs, site, secret: pem, equal, random: () => crypto.randomBytes(16).toString('hex') };

@@ -28,6 +28,7 @@
     return api;
   }
   const api = {
+    token: () => auth.currentUser ? auth.currentUser.getIdToken() : Promise.reject(new Error('로그인 전이에요')),
     set: (path, data) => FB.setDoc(FB.doc(fs, path), data),
     part: (path, data) => FB.setDoc(FB.doc(fs, path), data, { merge: true }),
     del: path => FB.deleteDoc(FB.doc(fs, path)),

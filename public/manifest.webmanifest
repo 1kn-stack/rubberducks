@@ -1,0 +1,17 @@
+{
+  "name": "러버덕스",
+  "short_name": "러버덕스",
+  "description": "경기 일정과 참석 투표",
+  "lang": "ko",
+  "id": "/",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#d2d2ce",
+  "theme_color": "#d2d2ce",
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/icon-mask.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
