@@ -14,9 +14,12 @@ const say2 = e => /Abort|Timeout/.test(e.name) ? '게임원 응답이 너무 늦
 
 // 한 바퀴 읽고, 무엇을 저장할지 정한다. dry면 저장하지 않는다
 async function run({ now, host, days, dry, get, pause }) {
-  const today = N.kst(now), r = await Go.collect({ today, host, days, get, pause, need: async ds => Object.assign({}, ...await Promise.all(ds.map(d => readDocs('box', 'd', d)))) });
-  const [sc, au, pe, gs] = await Promise.all([readDoc('base/sched'), readDoc('base/auto'), readDoc('base/peers'), readDocs('games')]), docs = {};
-  const old = readRows(sc?.rows), had = new Set(old.map(line)), G = Object.entries(gs).map(([id, g]) => ({ id, ...g })).filter(g => !g.ex);
+  const today = N.kst(now), docs = {}, seen = {}, need = async ds => Object.assign({}, ...await Promise.all(ds.map(d => seen[d] ||= readDocs('box', 'd', d))));
+  const [sc, au, pe, gs] = await Promise.all([readDoc('base/sched'), readDoc('base/auto'), readDoc('base/peers'), readDocs('games')]), old = readRows(sc?.rows);
+  // 일정표에는 결과가 있는데 박스스코어가 비어 있는 가장 오래된 날(다섯 달 안). 기록이 늦게 올라오거나 빠진 경기를 채울 때 쓴다
+  const past = old.filter(x => x.as !== '' && !/^(몰수|기권)/.test(x.st) && x.d >= shift(today, -Go.FILL) && x.d < shift(today, -(days || Go.DAYS))), kept = Object.values(await need([...new Set(past.map(x => x.d))]));
+  const gap = past.filter(x => !kept.some(b => b.d === x.d && pair(x, b.teams[0].name, b.teams[1].name))).map(x => x.d).sort()[0] || '', r = await Go.collect({ today, host, days, gap, get, pause, need });
+  const had = new Set(old.map(line)), G = Object.entries(gs).map(([id, g]) => ({ id, ...g })).filter(g => !g.ex);
   // 플레이오프는 정규 순위에 섞이지 않게 부문 이름에 표시하고, 앞으로 치를 경기만 일정에 넣는다(치른 경기는 박스스코어로 센다)
   const play = r.play.map(x => ({ ...x, div: x.div + ' 플레이오프' })).filter(x => x.as === '' && x.d >= today || old.some(y => y.d === x.d && y.div === x.div && pair(y, x.a, x.b))), all = [...r.rows, ...play];
   const wait = planOurs(all.filter(x => x.as === '' && x.d >= today && !had.has(line(x))), all, { us: US, G, today, skip: () => false }), keyOf = (d, opp) => d + '|' + norm(opp), hold = new Set(wait.map(p => keyOf(p.g.d, p.g.opp))), held = x => x.as === '' && ours(x) && hold.has(keyOf(x.d, same(x.a, US) ? x.b : x.a));

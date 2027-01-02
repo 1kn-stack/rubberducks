@@ -3,7 +3,7 @@
 const https = require('https');
 const { parseSchedule, parseBoxscores, boxDoc, boxId, boxKeys, norm, same, pair, shift, XB, XP } = require('./_boxscore');
 
-const SITE = 'https://gameone.kr', BOT = 'RubberDucksSchedule', LIGS = ['733', '725'], CLUB = '36022', US = 'RubberDucks', DAYS = 31, PAUSE = 1500, LIMIT = 230e3, PAGES = 6;
+const SITE = 'https://gameone.kr', BOT = 'RubberDucksSchedule', LIGS = ['733', '725'], CLUB = '36022', US = 'RubberDucks', DAYS = 31, FILL = 150, PAUSE = 1500, LIMIT = 230e3, PAGES = 6;
 // 게임원 서버는 짧은 DH 키를 쓰는 옛 암호 방식을 골라서 그냥 접속하면 DH_KEY_TOO_SMALL로 끊긴다(12/29 파이썬으로 확인).
 // 크롬처럼 그 방식만 빼고 연결한다. 인증서 확인은 그대로 한다
 const CIPHERS = 'TLS_AES_128_GCM_SHA256:TLS_AES_256_GCM_SHA384:TLS_CHACHA20_POLY1305_SHA256:ECDHE+AESGCM:ECDHE+CHACHA20:ECDHE+AES:kRSA+AESGCM:kRSA+AES';
@@ -87,8 +87,9 @@ function diff(a, b) {
 const same1 = (a, b) => { const f = x => JSON.stringify(boxKeys({ ...x, teams: x.teams.map(t => ({ ...t, name: norm(t.name) })) })); return f(a) === f(b); };
 
 // 게임원을 한 바퀴 읽는다. need(날짜들)은 그 날짜에 이미 저장된 박스스코어 { 문서 이름: 내용 }를 돌려주는 함수
-async function collect({ today, host, days = DAYS, need, get = open, pause = PAUSE, clock = Date.now }) {
-  const t0 = clock(), head = { 'User-Agent': `${BOT}/1.1 (+https://${host})` }, from = shift(today, -days), y = +today.slice(0, 4), log = { pages: 0, bad: 0 };
+// gap은 박스스코어가 비어 있는 가장 오래된 날. 그날부터는 없는 경기만 읽어 채운다
+async function collect({ today, host, days = DAYS, gap = '', need, get = open, pause = PAUSE, clock = Date.now }) {
+  const t0 = clock(), head = { 'User-Agent': `${BOT}/1.1 (+https://${host})` }, from = shift(today, -days), back = gap && gap < from ? gap : from, y = +today.slice(0, 4), log = { pages: 0, bad: 0 };
   const rb = await get(SITE + '/robots.txt', head); if (rb.status !== 200 && rb.status !== 404) throw new Error(`게임원이 접속을 받지 않았어요 (${rb.status})`);
   const robots = rb.status === 200 ? rb.text : '', read = async path => {
     if (!allowed(robots, path)) throw new Error('게임원이 자동 확인을 막아 둔 화면이에요'); await new Promise(f => setTimeout(f, pause));
@@ -104,7 +105,7 @@ async function collect({ today, host, days = DAYS, need, get = open, pause = PAU
       const code = me.groups.find(g => norm(g[0]) === norm(div))?.[1]; if (!code) { log.bad++; continue; } const teams = new Map();
       for (let p = 1; p <= PAGES; p++) {
         const r = readSchedule(await read(`/league/schedule/content/all?lig_idx=${lig}&group_code=${code}&season=${s}&page=${p}`), today, p); log.bad += r.bad;
-        r.rows.forEach(x => { put(x); for (const n of [x.a, x.b]) teams.set(norm(n), n); }); if (!r.more || !r.rows.length || r.rows.every(x => x.d < from)) break;
+        r.rows.forEach(x => { put(x); for (const n of [x.a, x.b]) teams.set(norm(n), n); }); if (!r.more || !r.rows.length || r.rows.every(x => x.d < back)) break;
       }
       peers.push({ league: me.rows.find(x => x.div === div).league, div, season: String(s), teams: [...teams.values()] });
     }
@@ -113,9 +114,9 @@ async function collect({ today, host, days = DAYS, need, get = open, pause = PAU
   }
   if (!sched.size) throw new Error('일정표에서 경기를 찾지 못했어요');
   // 최근 한 달 경기는 이미 저장했어도 다시 읽는다. 게임원에서 기록을 고쳤을 수 있어서다. 처음 보는 경기부터 읽는다
-  const rows = [...sched.values()], want = [...rows, ...play].filter(x => x.idx && x.box && x.as !== '' && x.d >= from && x.d <= today && !/^(몰수|기권)/.test(x.st)), have = await need([...new Set(want.map(x => x.d))]);
-  const oldOf = (x, id) => have[id] ? id : Object.keys(have).find(k => have[k].d === x.d && pair(x, have[k].teams[0].name, have[k].teams[1].name) && !want.some(w => w !== x && w.d === x.d && w.t === have[k].t && pair(w, x.a, x.b)));
-  const known = x => !!oldOf(x, ''); want.sort((a, b) => known(a) - known(b) || b.d.localeCompare(a.d)); const box = [], skip = []; let left = 0;
+  const rows = [...sched.values()], cand = [...rows, ...play].filter(x => x.idx && x.box && x.as !== '' && x.d >= back && x.d <= today && !/^(몰수|기권)/.test(x.st)), have = await need([...new Set(cand.map(x => x.d))]);
+  const oldOf = (x, id) => have[id] ? id : Object.keys(have).find(k => have[k].d === x.d && pair(x, have[k].teams[0].name, have[k].teams[1].name) && !cand.some(w => w !== x && w.d === x.d && w.t === have[k].t && pair(w, x.a, x.b)));
+  const known = x => !!oldOf(x, ''), want = cand.filter(x => x.d >= from || !known(x)).sort((a, b) => known(a) - known(b) || b.d.localeCompare(a.d)), box = [], skip = []; let left = 0;
   for (const x of want) {
     if (clock() - t0 > LIMIT) { left++; continue; }
     const r = readBox(await read(`/league/schedule/content/boxscore?lig_idx=${x.lig}&game_idx=${x.idx}`), x); if (!r.doc) { skip.push({ d: x.d, a: x.a, b: x.b, why: r.why }); continue; }
@@ -123,4 +124,4 @@ async function collect({ today, host, days = DAYS, need, get = open, pause = PAU
   }
   return { rows, play, peers, box, skip, left, log: { ...log, ms: clock() - t0 } };
 }
-module.exports = { open, lines, allowed, readSchedule, boxText, readBox, diff, collect, US, BOT, DAYS };
+module.exports = { open, lines, allowed, readSchedule, boxText, readBox, diff, collect, US, BOT, DAYS, FILL };
