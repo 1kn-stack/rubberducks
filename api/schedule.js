@@ -8,7 +8,7 @@ const { env, equal, readDocs, readDoc, writeDocs, patchDoc, claimDoc, whoIs } = 
 const { SK, readRows, writeRows, mergeRows, norm, same, pair, shift, planOurs, planSay } = require('./_boxscore');
 const Go = require('./_gameone'), N = require('./_notify');
 
-const US = Go.US, KEEP = 40, line = x => SK.map(k => String(x[k] ?? '').replace(/[\t\n]/g, ' ')).join('\t'), ours = x => same(x.a, US) || same(x.b, US), json = (s, z) => { try { return JSON.parse(s) || z; } catch { return z; } };
+const US = Go.US, KEEP = 40, line = x => SK.map(k => ['a', 'b'].includes(k) ? norm(x[k]) : String(x[k] ?? '').replace(/[\t\n]/g, ' ')).join('\t'), ours = x => same(x.a, US) || same(x.b, US), json = (s, z) => { try { return JSON.parse(s) || z; } catch { return z; } };
 const score = b => `${b.teams[0].name} ${b.teams[0].r}:${b.teams[1].r} ${b.teams[1].name}`;
 const say2 = e => /Abort|Timeout/.test(e.name) ? '게임원 응답이 너무 늦어요' : e.code ? '게임원에 연결하지 못했어요 (' + e.code + ')' : e.message;
 
@@ -20,7 +20,8 @@ async function run({ now, host, days, dry, get, pause }) {
   // 플레이오프는 정규 순위에 섞이지 않게 부문 이름에 표시하고, 앞으로 치를 경기만 일정에 넣는다(치른 경기는 박스스코어로 센다)
   const play = r.play.map(x => ({ ...x, div: x.div + ' 플레이오프' })).filter(x => x.as === '' && x.d >= today || old.some(y => y.d === x.d && y.div === x.div && pair(y, x.a, x.b))), all = [...r.rows, ...play];
   const wait = planOurs(all.filter(x => x.as === '' && x.d >= today && !had.has(line(x))), all, { us: US, G, today, skip: () => false }), keyOf = (d, opp) => d + '|' + norm(opp), hold = new Set(wait.map(p => keyOf(p.g.d, p.g.opp))), held = x => x.as === '' && ours(x) && hold.has(keyOf(x.d, same(x.a, US) ? x.b : x.a));
-  const rows = writeRows(mergeRows(old, all.filter(x => !held(x)), all)), fresh = all.filter(x => !held(x) && !had.has(line(x))).length;
+  // 팀 이름의 대소문자만 다른 줄은 그대로 둔다
+  const add = all.filter(x => !held(x) && !had.has(line(x))), rows = writeRows(mergeRows(old, add, all)), fresh = add.length;
   if (rows !== writeRows(old)) docs['base/sched'] = { at: today, rows }; else if (sc) docs['base/sched'] = { ...sc, at: today };
   // 우리 경기 결과: 앱의 경기 목록에 있는데 점수가 비었거나 게임원과 다르면 맞춘다
   const results = [];
