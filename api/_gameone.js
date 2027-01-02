@@ -83,6 +83,9 @@ function diff(a, b) {
   return out;
 }
 
+// 팀 이름의 대소문자나 띄어쓰기만 다르면 같은 기록으로 본다
+const same1 = (a, b) => { const f = x => JSON.stringify(boxKeys({ ...x, teams: x.teams.map(t => ({ ...t, name: norm(t.name) })) })); return f(a) === f(b); };
+
 // 게임원을 한 바퀴 읽는다. need(날짜들)은 그 날짜에 이미 저장된 박스스코어 { 문서 이름: 내용 }를 돌려주는 함수
 async function collect({ today, host, days = DAYS, need, get = open, pause = PAUSE, clock = Date.now }) {
   const t0 = clock(), head = { 'User-Agent': `${BOT}/1.1 (+https://${host})` }, from = shift(today, -days), y = +today.slice(0, 4), log = { pages: 0, bad: 0 };
@@ -116,7 +119,7 @@ async function collect({ today, host, days = DAYS, need, get = open, pause = PAU
   for (const x of want) {
     if (clock() - t0 > LIMIT) { left++; continue; }
     const r = readBox(await read(`/league/schedule/content/boxscore?lig_idx=${x.lig}&game_idx=${x.idx}`), x); if (!r.doc) { skip.push({ d: x.d, a: x.a, b: x.b, why: r.why }); continue; }
-    const id = oldOf(x, r.id) || r.id, old = have[id], k = !old ? 'new' : JSON.stringify(boxKeys(old)) === JSON.stringify(boxKeys(r.doc)) ? 'same' : 'fix'; box.push({ id, k, doc: r.doc, warn: r.warn, diff: k === 'fix' ? diff(old, r.doc) : [] });
+    const id = oldOf(x, r.id) || r.id, old = have[id], k = !old ? 'new' : same1(old, r.doc) ? 'same' : 'fix'; box.push({ id, k, doc: r.doc, warn: r.warn, diff: k === 'fix' ? diff(old, r.doc) : [] });
   }
   return { rows, play, peers, box, skip, left, log: { ...log, ms: clock() - t0 } };
 }

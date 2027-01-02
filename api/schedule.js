@@ -36,9 +36,11 @@ async function run({ now, host, days, dry, get, pause }) {
   const put = r.box.filter(b => b.k !== 'same'); put.forEach(b => docs['box/' + b.id] = b.doc);
   const mine = b => b.doc.teams.some(t => same(t.name, US)), log = [...put.map(b => ({ at: today, k: b.k, d: b.doc.d, t: score(b.doc), us: mine(b), diff: b.diff.slice(0, 12), more: Math.max(0, b.diff.length - 12) })), ...json(au?.log, [])].slice(0, KEEP), lines = wait.map(planSay);
   const sum = { rows: r.rows.length, fresh, box: r.box.length, add: put.filter(b => b.k === 'new').length, fix: put.filter(b => b.k === 'fix').length, left: r.left, skip: r.skip, results, ms: r.log.ms, pages: r.log.pages, bad: r.log.bad };
-  docs['base/auto'] = { at: today, ok: today, err: '', rows: wait.length ? writeRows(all.filter(ours)) : '', wait: lines.join('\n'), log: JSON.stringify(log), sum: JSON.stringify(sum) };
+  // 화면 모양이 바뀌면 한 경기도 못 읽게 된다. 일정은 저장하되 실패로 알린다
+  const err = !r.box.length && r.skip.length > 1 && r.skip.every(x => /표를 찾지/.test(x.why)) ? '박스스코어를 한 경기도 읽지 못했어요. 게임원 화면이 바뀐 것 같아요' : '';
+  docs['base/auto'] = { at: today, ok: today, err, rows: wait.length ? writeRows(all.filter(ours)) : '', wait: lines.join('\n'), log: JSON.stringify(log), sum: JSON.stringify(sum) };
   if (!dry) await writeDocs(docs);
-  const was = (au?.wait || '').split('\n'); return { sum, lines, news: lines.filter(x => !was.includes(x)), fixed: put.filter(b => b.k === 'fix' && mine(b)), put, docs, box: r.box, old };
+  const was = (au?.wait || '').split('\n'); return { sum, lines, news: lines.filter(x => !was.includes(x)), fixed: put.filter(b => b.k === 'fix' && mine(b)), err, put, docs, box: r.box, old };
 }
 
 // 감독에게 아침 8시에 알린다(이 작업은 6시대에 돌아서 바로 보내면 너무 이르다). 예약 알림으로 넣어 두면 notify.js가 보낸다
@@ -64,7 +66,8 @@ module.exports = async (req, res) => {
     const r = await run({ now, host, ...opt });
     if (auto && r.news.length) await tell(now, '게임원 일정이 바뀌었어요', r.news.slice(0, 4).join('\n') + '\n앱에서 확인하고 반영해 주세요.').catch(e => console.error('알림', e.message));
     if (auto && r.fixed.length) await tell(now, '게임원에서 우리 기록이 고쳐졌어요', r.fixed.map(b => `${score(b.doc)}: ${b.diff.slice(0, 3).join(' / ')}`).join('\n')).catch(e => console.error('알림', e.message));
-    say(200, { ok: true, ...r.sum, wait: r.lines });
+    if (auto && r.err) await tell(now, '게임원 기록을 읽지 못했어요', r.err).catch(() => {});
+    say(200, { ok: !r.err, err: r.err, ...r.sum, wait: r.lines });
   } catch (e) {
     const err = say2(e); console.error('schedule', err); try { await patchDoc('base/auto', { at: today, err }); if (auto) await tell(now, '게임원 기록을 읽지 못했어요', err + '\n수요일이나 다음 월요일에 다시 해 봐요. 급하면 앱에서 지금 확인을 눌러 주세요.'); } catch {}
     say(auto ? 200 : 502, { ok: false, err });

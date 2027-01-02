@@ -1,6 +1,6 @@
 // 러버덕스 운영실. 자료는 Firestore에 있고(연결은 cloud.js, 권한은 firestore.rules), 화면은 상태 S와 자료 D로 다시 그린다.
 {
-const { parseBoxscores, parseSchedule, XB, XP, norm, same, hash, boxDoc, boxId, fromFile, SK, readRows, writeRows, pair, gone, mergeRows } = Gameone;
+const { parseBoxscores, parseSchedule, XB, XP, norm, same, hash, boxDoc, boxId, fromFile, SK, readRows, writeRows, pair, mergeRows, boxKeys, planOurs, planSay } = Gameone;
 const US = 'RubberDucks', $ = q => document.querySelector(q), app = $('#app');
 const POS = ['P', 'C', '1B', '2B', '3B', 'SS', 'LF', 'CF', 'RF'];
 const KP = { P: '투수', C: '포수', '1B': '1루수', '2B': '2루수', '3B': '3루수', SS: '유격수', LF: '좌익수', CF: '중견수', RF: '우익수', DH: '지명타자', EH: '10번 타자' };
@@ -412,7 +412,7 @@ function vGame() {
   ${step(c.yes.length >= 9, '인원', `${w.st === 'pre' && !c.yes.length ? '' : `참석 ${c.yes.length}명, 미응답 ${c.none.length}명 · `}${{ pre: `투표 ${wd(w.a)} 시작`, on: `투표 ${wd(w.z)} 마감`, end: '투표 마감됨', past: '투표 끝' }[w.st]}`, h`<button data-a="msg" data-v="ask">투표 요청 문구</button>`, 1)}
   ${step(!!pub && !out.length, '라인업', out.length ? `참석이 아닌 선수 ${out.length}명이 들어 있어요` : pub ? '팀원에게 공개됨' : D.drafts[g.id] ? '초안 있음, 아직 비공개' : '아직 안 짬', h`<button data-a="tab" data-v="line">라인업 짜기</button>`)}
   ${step(g.gw, '게임원 등록', '앱과 별도로 직접 등록하고 체크만', h`<button data-a="gw" data-v="${g.id}" aria-pressed="${!!g.gw}">${g.gw ? '되돌리기' : '등록했어요'}</button>`, 1)}
-  ${step(done && bx, '결과와 기록', bx ? `${g.us}:${g.them}, 박스스코어 입력됨` : done ? `${g.us}:${g.them}, 박스스코어 입력 전` : '경기 후 박스스코어 붙여 넣기', h`<button data-a="paste">기록 넣기</button>`, 1)}
+  ${step(done && bx, '결과와 기록', bx ? `${g.us}:${g.them}, 박스스코어 입력됨` : done ? `${g.us}:${g.them}, 박스스코어는 월·수 아침에 들어와요` : '경기 뒤 월·수 아침에 자동으로 들어와요', h`<button data-a="paste">기록 넣기</button>`, 1)}
   ${prow}${schedRow()}</div>${S.form === g.id && gameForm(g)}${add}</div>
   <div class="stk p2"><h2>참석 현황</h2>${w.st !== 'past' && h`<div class="row sp"><p class="sub grow">팀원 투표 ${span(w)} · ${{ pre: '아직 안 열림', on: '받는 중', end: '마감됨' }[w.st]}</p>${w.st !== 'on' && h`<button data-a="vopen" data-v="${g.id}">${S.arm === 'v' + g.id ? '한 번 더 누르면 열려요' : w.st === 'pre' ? '지금 열기' : '다시 열기'}</button>`}</div>`}${counts(c)}<div class="vg">${restLast(players(), g.d.slice(0, 7)).map(p => { const v = vote(g.id, p.id), z = !v && resting(p, g.d.slice(0, 7)); return h`<button class="${v?.v || (z ? 'zz' : '')}" data-a="vcyc" data-p="${p.id}">${p.name}<small>${VT[v?.v] || (z ? '휴면' : '미응답')}</small></button>`; })}</div>${players().some(p => vote(g.id, p.id)?.m) && h`<p class="sub">${players().filter(p => vote(g.id, p.id)?.m).map(p => `${p.name}: ${vote(g.id, p.id).m}`).join(' / ')}</p>`}
   <div class="row sp"><p class="sub grow">누를 때마다 참석, 불참, 미정, 미응답 순으로 바뀌어요.</p><button data-a="tab" data-v="collect">붙여 넣어 한 번에</button></div></div></div>`;
@@ -457,27 +457,23 @@ const peers = () => keep('peers', () => { try { return JSON.parse(D.base.peers?.
 function vFile() {
   const m = S.file, busy = S.busy; if (!m) return h`<h2>수집 파일 넣기</h2><p class="sub">컴퓨터에서 모은 <b>앱에_넣을_기록.json</b>을 고르면 같은 조 팀의 작년과 올해 기록이 한 번에 들어가요.</p><input type="file" id="gofile" accept=".json,application/json" aria-label="수집 파일">`;
   const by = {}; m.sched.forEach(x => { const y = by[yr(x.d, x.div)] ||= [0, 0]; y[0]++; }); m.box.forEach(x => (by[yr(x.doc.d, x.doc.div)] ||= [0, 0])[1]++);
-  return h`<h2>수집 파일 넣기</h2><div class="cardx"><h3>${md(m.made)}에 모은 기록</h3>${m.peers.map(p => h`<p><b>${p.league} ${p.div}</b> ${p.teams.length}팀</p>`)}${Object.keys(by).sort().reverse().map(y => h`<p>${y}년: 경기 결과 ${by[y][0]}개, 박스스코어 ${by[y][1]}경기</p>`)}<p class="${m.fresh.length || !m.box.length ? 'sub' : 'good'}">${m.box.length ? `박스스코어 중 ${m.fresh.length}경기가 새로 들어가거나 바뀌어요.` : '선수 기록은 없고 경기 결과만 들어 있어요.'}</p>${m.bad > 0 && h`<p class="warn">읽지 못한 박스스코어 ${m.bad}경기는 빠져요.</p>`}${plan(m.sched).map(p => h`<p class="${p.k === 'move' ? 'warn' : 'good'}">우리 경기 ${planLine(p)}</p>`)}<div class="row sp"><button data-a="fclear" ${busy ? 'disabled' : ''}>취소</button><button class="pri" data-a="fsave" ${busy ? 'disabled' : ''}>앱에 넣기</button></div></div>`;
+  return h`<h2>수집 파일 넣기</h2><div class="cardx"><h3>${md(m.made)}에 모은 기록</h3>${m.peers.map(p => h`<p><b>${p.league} ${p.div}</b> ${p.teams.length}팀</p>`)}${Object.keys(by).sort().reverse().map(y => h`<p>${y}년: 경기 결과 ${by[y][0]}개, 박스스코어 ${by[y][1]}경기</p>`)}<p class="${m.fresh.length || !m.box.length ? 'sub' : 'good'}">${m.box.length ? `박스스코어 중 ${m.fresh.length}경기가 새로 들어가거나 바뀌어요.` : '선수 기록은 없고 경기 결과만 들어 있어요.'}</p>${m.bad > 0 && h`<p class="warn">읽지 못한 박스스코어 ${m.bad}경기는 빠져요.</p>`}${plan(m.sched).map(p => h`<p class="${p.k === 'move' ? 'warn' : 'good'}">우리 경기 ${planSay(p)}</p>`)}<div class="row sp"><button data-a="fclear" ${busy ? 'disabled' : ''}>취소</button><button class="pri" data-a="fsave" ${busy ? 'disabled' : ''}>앱에 넣기</button></div></div>`;
 }
-// 일정표에서 우리 경기: 추가 / 날짜 변경(아직 안 치른 같은 상대 경기) / 빈 정보 채움. all은 일정표 전체, sc는 그중 볼 부분
-function plan(sc, all = sc) {
-  const mine = sc.filter(x => same(x.a, US) || same(x.b, US)).map(x => { const i = same(x.a, US); return { d: x.d, t: x.t, opp: i ? x.b : x.a, league: x.league, div: x.div, place: x.place, us: x.as === '' ? '' : +(i ? x.as : x.bs), them: x.bs === '' ? '' : +(i ? x.bs : x.as) }; }), G = games().filter(g => !g.ex), out = [], moved = new Set(), known = team(US).res;
-  mine.forEach(g => {
-    const x = G.find(y => y.d === g.d && same(y.opp, g.opp)); if (x) { if (x.t !== g.t || !x.place && g.place || x.us === '' && g.us !== '') out.push({ k: 'fill', g, x }); return; }
-    if (g.us === '' && g.d < today() || inBase(US, g.d) || yr(g.d, g.div) < thisY() || g.us !== '' && known.some(r => r.d === g.d && same(r.opp, g.opp))) return; // 지난 해 경기는 기록에만 쌓고 경기 목록에는 넣지 않는다
-    const o = g.us === '' && G.find(y => (y.us === '' || y.us == null) && same(y.opp, g.opp) && !moved.has(y.id) && gone(y.d, US, y.opp, all)); if (o) moved.add(o.id);
-    out.push(o ? { k: 'move', g, x: o } : { k: 'add', g });
-  });
-  return out;
-}
-// 매주 자동으로 읽은 일정(api/schedule.js가 base/auto에 넣는다). 확인하고 눌러야 우리 경기에 들어간다
+// 일정표에서 우리 경기 가운데 앱의 경기 목록과 다른 것(boxscore.js의 planOurs, 서버도 같은 것을 쓴다). 지난 해 경기는 기록에만 쌓고 경기 목록에는 넣지 않는다
+const plan = (sc, all = sc) => { const known = team(US).res; return planOurs(sc, all, { us: US, G: games().filter(g => !g.ex), today: today(), skip: g => inBase(US, g.d) || yr(g.d, g.div) < thisY() || g.us !== '' && known.some(r => r.d === g.d && same(r.opp, g.opp)) }); };
+// 월·수 아침에 서버(api/schedule.js)가 게임원을 읽는다. 기록은 바로 들어가고, 아직 안 치른 우리 경기가 바뀌면 base/auto에 두어 확인하고 눌러야 들어간다
 const fresh = () => { const old = new Set(sched().map(x => SK.map(k => x[k]).join('\t'))); return readRows(D.base.auto?.rows).filter(x => !old.has(SK.map(k => x[k]).join('\t'))); };
-const planLine = p => `${p.k === 'add' ? '추가' : p.k === 'move' ? `날짜 변경 ${md(p.x.d)} →` : '정보 채움'} ${md(p.g.d)}(${dow(p.g.d)}) ${p.g.t} ${p.g.opp}`;
+const goLog = () => keep('golog', () => { try { return JSON.parse(D.base.auto?.log || '[]'); } catch { return []; } });
+// 자동으로 들어간 기록. 마지막으로 바뀐 날 것만 보여 주고, 게임원에서 고쳐진 기록은 어디가 바뀌었는지도 적는다
+function goNews() {
+  const a = goLog(), L = a.filter(x => x.at === a[0]?.at), add = L.filter(x => x.k === 'new'), fix = L.filter(x => x.k === 'fix'); if (!L.length) return '';
+  return h`<details class="gol" ${S.gol ? 'open' : ''}><summary data-a="gol">${md(L[0].at)}에 ${[add.length && `새 기록 ${add.length}경기`, fix.length && `고쳐진 기록 ${fix.length}경기`].filter(Boolean).join(', ')}</summary>${[...fix, ...add].map(x => h`<p><b>${md(x.d)} ${x.t}</b>${x.k === 'fix' ? h`${x.diff.map(d => h`<small>${d}</small>`)}${x.more > 0 && h`<small>외 ${x.more}곳</small>`}` : h`<small>새로 들어옴</small>`}</p>`)}</details>`;
+}
 function schedRow() {
-  const au = D.base.auto || {}, nw = fresh(), pl = plan(nw, readRows(au.rows)), at = [D.base.sched?.at, au.ok].filter(Boolean).sort().pop(), n = at ? Math.round((new Date(today() + 'T00:00') - new Date(at + 'T00:00')) / 864e5) : null;
-  if (nw.length) return h`<div><i>${pl.length || '·'}</i><span><b class="${pl.length ? 'warn' : ''}">게임원 일정 ${pl.length ? `우리 경기 ${pl.length}건 바뀜` : '새로 확인함'}</b>${pl.map(p => h`<small>${planLine(p)}</small>`)}<small>${md(au.ok)} 자동 확인 · 전체 ${nw.length}경기</small></span><button data-a="sapply">반영하기</button></div>`;
-  const late = n == null || n > 7, fail = au.err && (!at || au.at > at);
-  return h`<div class="${late || fail ? '' : 'ok'}"><i>${late || fail ? '' : '✓'}</i><span><b>게임원 일정</b><small>${at ? `마지막 확인 ${md(at)}${n ? `, ${n}일 전` : ', 오늘'}` : '아직 확인한 적 없음'}</small>${fail && h`<small class="warn">${md(au.at)} 자동 확인 실패: ${au.err}</small>`}</span>${(late || fail) && h`<button data-a="paste">일정표 넣기</button>`}</div>`;
+  const au = D.base.auto || {}, nw = fresh(), pl = plan(nw, readRows(au.rows)), at = [D.base.sched?.at, au.ok].filter(Boolean).sort().pop(), n = at ? Math.round((new Date(today() + 'T00:00') - new Date(at + 'T00:00')) / 864e5) : null, go = h`<button data-a="gorun" ${S.going ? 'disabled' : ''}>${S.going ? '읽는 중' : '지금 확인'}</button>`, busy = S.going && h`<small>게임원을 읽고 있어요. 1분쯤 걸려요.</small>`;
+  if (pl.length) return h`<div><i>${pl.length}</i><span><b class="warn">게임원 일정이 바뀌었어요</b>${pl.map(p => h`<small>${planSay(p)}</small>`)}${pl.some(p => p.k === 'off') && h`<small>취소된 경기는 투표와 라인업이 함께 지워져서 자동으로 빼지 않아요. 경기 정보 고치기에서 지워 주세요.</small>`}</span><button data-a="sapply">${pl.every(p => p.k === 'off') ? '확인했어요' : '반영하기'}</button></div>`;
+  const late = n == null || n > 7, fail = au.err && (!at || au.at >= at);
+  return h`<div class="${late || fail ? '' : 'ok'}"><i>${late || fail ? '' : '✓'}</i><span><b>게임원 일정과 기록</b><small>${at ? `마지막 확인 ${md(at)}${n ? `, ${n}일 전` : ', 오늘'}` : '아직 확인한 적 없음'} · 월·수 아침 자동</small>${fail && h`<small class="warn">${md(au.at)} 확인 실패: ${au.err}</small>`}${busy}${goNews()}</span>${go}</div>`;
 }
 function preview() {
   const gs = S.parsed; if (!gs) return '';
@@ -1175,6 +1171,15 @@ const A = {
     toast(ok < gs.length ? `${gs.length}경기 중 ${ok}경기만 저장했어요.` : [ok && `박스스코어 ${ok}경기`, sc.length && `일정 ${sc.length}개`].filter(Boolean).join(', ') + ' 저장했어요.');
   },
   async sapply() { const nw = fresh(), au = D.base.auto; if (!nw.length) return; const all = readRows(au.rows), n = plan(nw, all).length; await keepSched(nw, au.ok, all); if (await save('base/auto', { ...au, rows: '' })) toast(n ? `우리 경기 ${n}건을 반영했어요.` : '일정을 반영했어요.'); },
+  gol() { S.gol = !S.gol; },
+  async gorun() {
+    if (S.going) return; S.going = true; paint(true);
+    try {
+      const r = await fetch('/api/schedule', { method: 'POST', headers: { Authorization: 'Bearer ' + await db.token(), 'Content-Type': 'application/json' }, body: JSON.stringify({ do: 'run' }) }), j = await r.json().catch(() => ({})); if (!r.ok || !j.ok) throw new Error(j.err || '게임원을 읽지 못했어요');
+      toast([j.add && `새 기록 ${j.add}경기`, j.fix && `고쳐진 기록 ${j.fix}경기`, j.results.length && `결과 ${j.results.length}건`, j.wait.length && `확인할 일정 ${j.wait.length}건`].filter(Boolean).join(', ') || `새로 바뀐 것이 없어요. 최근 한 달 ${j.box}경기를 확인했어요.`);
+    } catch (e) { toast(e.message || '게임원을 읽지 못했어요'); }
+    S.going = false; paint(true);
+  },
   more() { S.more = !S.more; paint(true); }, fclear() { S.file = null; paint(true); },
   async fload(f) {
     try {
@@ -1281,12 +1286,11 @@ const A = {
     toast(bad ? '일부를 저장하지 못했어요. 다시 눌러 주세요.' : `회비 ${n('due')}건, 장부 ${n('in') + n('out')}건을 넣었어요.${n('hold') ? ` ${n('hold')}건이 남았어요.` : ''}`);
   }
 };
-const boxKeys = b => [b.d, b.t, b.league, b.div, b.place, !!b.forfeit, b.teams.map(t => [t.name, t.r, t.h, t.e, t.bat, t.pit])]; // 칸 순서와 상관없이 견주기
 // 일정표 저장: 같은 경기는 새 내용으로 바꾸고, 시간이나 날짜가 옮겨진 예정 경기는 옛 줄을 지운다
 async function keepSched(sc, at, all = sc) {
   const todo = plan(sc, all);
   if (!await save('base/sched', { at, rows: writeRows(mergeRows(sched(), sc, all)) })) return;
-  for (const p of todo) { const { div, ...g } = p.g, { id, ...o } = p.x || { id: p.g.d.replace(/-/g, '') + '-' + uid(), gw: p.g.us !== '' }; if (p.k === 'move') { delete o.va; delete o.vz; } await save('games/' + id, lateWin({ ...o, ...g, place: p.g.place || o.place || '', league: o.league || p.g.league })); }
+  for (const p of todo) { if (p.k === 'off') continue; const { div, ...g } = p.g, { id, ...o } = p.x || { id: p.g.d.replace(/-/g, '') + '-' + uid(), gw: p.g.us !== '' }; if (p.k === 'move') { delete o.va; delete o.vz; } await save('games/' + id, lateWin({ ...o, ...g, place: p.g.place || o.place || '', league: o.league || p.g.league })); }
 }
 
 let dragged = false;

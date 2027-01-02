@@ -5,20 +5,26 @@
 | 위치 | 내용 |
 | --- | --- |
 | `public/` | 화면. `config.js`에 Firebase 웹 앱 값 세 개를 넣는다 |
-| `api/` | 카카오 로그인(`login` → 카카오 → `callback` → `session`), 매주 일정 확인(`schedule`), 컴퓨터에서 모은 기록 받기(`import`), 휴대폰 알림(`notify`) |
-| `vercel.json` | 서버를 서울에 두고, 매주 월요일 새벽 6시대에 `schedule`을, 아침 8시부터 밤 9시까지 시간마다 `tick/[h]`(→ `notify`)를 부른다 |
+| `api/` | 카카오 로그인(`login` → 카카오 → `callback` → `session`), 게임원 일정과 기록 읽기(`schedule`, 읽는 방법은 `_gameone.js`), 컴퓨터에서 모은 기록 받기(`import`), 휴대폰 알림(`notify`) |
+| `vercel.json` | 서버를 서울에 두고, 매주 월요일과 수요일 아침 6시대에 `schedule`을, 아침 8시부터 밤 9시까지 시간마다 `tick/[h]`(→ `notify`)를 부른다 |
 | `firestore.rules` | 누가 무엇을 보고 고칠 수 있는지. 고치면 Firebase 콘솔 규칙 탭에 다시 붙여 넣는다 |
 
 ## Vercel 환경 변수
 
 `KAKAO_REST_KEY`, `KAKAO_CLIENT_SECRET`, `FIREBASE_CLIENT_EMAIL`, `FIREBASE_PRIVATE_KEY`
 
-매주 일정 확인은 처음에 꺼져 있다. **게임원의 허락을 받은 뒤** 아래 둘을 넣고 다시 배포하면 켜진다.
+`CRON_SECRET`(16자 이상)은 넣지 않아도 된다. 넣으면 예약 실행이 아닌 접속을 모두 막는다. 비어 있어도 `schedule`은 월·수 아침 6~7시대에 하루 한 번만 돌고, 그 밖에는 로그인한 운영진만 돌릴 수 있다.
 
-- `CRON_SECRET`: 아무 긴 글자(16자 이상). 예약 실행이 아닌 접속을 막는다
-- `GAMEONE_SCHEDULE_URLS`: `https://gameone.kr/league/schedule/content/all?lig_idx=733&club_idx=36022 https://gameone.kr/league/schedule/content/all?lig_idx=725&club_idx=36022`
+## 게임원 일정과 기록
 
-읽은 일정은 `base/auto`에 들어가고, 운영진이 경기 화면에서 '반영하기'를 눌러야 우리 경기가 바뀐다. robots.txt가 막거나 접속을 거절당하면 멈추고 화면에 알린다.
+월요일과 수요일 아침 6시대에 `api/schedule.js`가 게임원을 읽는다. 운영진은 앱의 경기 화면에서 '지금 확인'을 눌러 바로 읽을 수도 있다.
+
+- 읽는 것: 두 리그(`lig_idx` 733, 725)의 우리 팀 일정, 우리와 같은 부문의 일정, 우리 플레이오프, **최근 한 달** 박스스코어. 이미 저장한 경기도 다시 읽어서 게임원에서 고친 기록을 찾는다
+- 바로 저장하는 것: 다른 팀 일정과 결과, 우리 경기 결과, 박스스코어, 새 시즌의 같은 조 명단
+- 확인 뒤 저장하는 것: 아직 안 치른 우리 경기의 추가, 날짜·시간·구장 변경. `base/auto`에 두고 '반영하기'를 눌러야 바뀐다. 취소 표시는 알리기만 한다
+- 감독 휴대폰 알림(아침 8시): 우리 일정이 바뀜, 우리 기록이 고쳐짐, 읽지 못함
+- 1~4월에는 지난 시즌도 함께 읽는다. 리그 번호가 바뀌면 `_gameone.js`의 `LIGS`를 고친다
+- 누가 읽는지 밝히고(`RubberDucksSchedule`), robots.txt를 따르고, 1.5초에 한 쪽씩 읽는다. 거절하면 멈추고 화면에 알린다
 
 ## 컴퓨터에서 모은 기록 넣기
 
