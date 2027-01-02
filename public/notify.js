@@ -86,7 +86,7 @@
     return null;
   }
   // 경기를 고치거나 지웠을 때 채워 주는 글. c: { kind: 'move' 또는 'drop', g: 지금(취소면 없앤) 경기, was: 바꾸기 전 }
-  const gameTpl = ({ kind, g, was }) => { const t = `${md((was || g).d)} ${g.opp}전`; return kind === 'drop' ? { t: `${t} 경기가 취소됐어요`, b: info([`${md(g.d)} ${g.t || ''}`.trim(), g.place]) } : { t: `${t} 일정이 바뀌었어요`, b: [was.d !== g.d && `날짜 ${md(was.d)} → ${md(g.d)}`, was.t !== g.t && `시간 ${was.t || '미정'} → ${g.t || '미정'}`, was.place !== g.place && `구장 ${was.place || '미정'} → ${g.place || '미정'}`].filter(Boolean).join('\n') }; };
+  const gameTpl = ({ kind, g, was, list, add }) => { if (kind === 'plan') return { t: add === list.length ? `새 일정 ${list.length}경기가 나왔어요` : `일정 ${list.length}건이 바뀌었어요`, b: [...list.slice(0, 4), list.length > 4 && `외 ${list.length - 4}건`].filter(Boolean).join('\n') }; const t = `${md((was || g).d)} ${g.opp}전`; return kind === 'drop' ? { t: `${t} 경기가 취소됐어요`, b: info([`${md(g.d)} ${g.t || ''}`.trim(), g.place]) } : { t: `${t} 일정이 바뀌었어요`, b: [was.d !== g.d && `날짜 ${md(was.d)} → ${md(g.d)}`, was.t !== g.t && `시간 ${was.t || '미정'} → ${g.t || '미정'}`, was.place !== g.place && `구장 ${was.place || '미정'} → ${g.place || '미정'}`].filter(Boolean).join('\n') }; };
   const changed = (a, b) => ['d', 't', 'place'].some(k => (a[k] || '') !== (b[k] || ''));
 
   // 본인이 받을지 고르는 세 종류: vote 투표, game 경기, due 회비. 직접 쓴 글과 승인 알림은 고르지 않고 늘 보낸다

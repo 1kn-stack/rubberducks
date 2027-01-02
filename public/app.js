@@ -319,7 +319,7 @@ async function nload() { const one = (o, f) => Push.call(o).then(f, e => f({ err
 const nbtn = (src, label = '알림 쓰기') => h`<button data-a="nopen" data-v="${src}">${label}</button>`;
 const ntime = x => { const d = new Date(x.at); return `${md(Notify.kst(x.at))} ${p2(d.getHours())}:${p2(d.getMinutes())}`; }, nlast = src => { const x = (S.nt?.sent || []).find(y => y.k === 'note' && (y.src || '') === src); return x ? `${ntime(x)}에 ${x.to.length}명에게 보냈어요.` : ''; };
 // 경기를 고치거나 지운 바로 그 자리에서 알릴지 묻는다
-const nask = () => S.ask && isStaff() && (m => h`<div class="alarm ask"><p>팀원에게 알릴까요?</p><b>${m.t}</b><span>${m.b}</span><div class="row"><button class="pri" data-a="nasky">알림 쓰기</button><button data-a="naskn">안 보내기</button></div></div>`)(Notify.gameTpl(S.ask));
+const nask = () => S.ask && isStaff() && (m => h`<div class="alarm ask"><p>팀원에게 알릴까요?</p><b>${m.t}</b><span>${m.b}</span><div class="row"><button class="pri" data-a="nasky">알림 쓰기</button><button data-a="calimg">한 장 일정표</button><button data-a="naskn">안 보내기</button></div></div>`)(Notify.gameTpl(S.ask));
 
 /* 알림 메뉴(위쪽 종 모양). 팀원은 내 알림만, 운영진은 아래에 보내는 규칙도 나온다 */
 function vSet() {
@@ -620,6 +620,29 @@ const grpGames = () => keep('grp', () => { const y = peers().map(p => p.season).
 const mark = st => /^기권/.test(st) ? '기권' : ['몰수', '콜드'].includes(st) ? st : '';
 const dday = d => { const n = Math.round((new Date(d + 'T00:00') - new Date(today() + 'T00:00')) / 864e5); return n ? `${n}일 남음` : '오늘 경기'; };
 const cday = x => h`<span class="cal-d"><b>${md(x.d)}</b><small>${dow(x.d)} ${x.t}</small></span>`;
+// 전체 일정의 도구 두 가지: 한 장 일정표(sheet.js)와 캘린더 연결(api/cal.js가 만드는 /rubberducks.ics)
+const calUrl = k => k + '://' + location.host + '/rubberducks.ics', gcid = () => 'https://calendar.google.com/calendar/render?cid=' + encodeURIComponent(calUrl('webcal'));
+const gadd = g => { const a = g.d.replace(/-/g, ''), t = /^\d\d:\d\d$/.test(g.t || ''), e = t && new Date(Date.parse(`${g.d}T${g.t}:00Z`) + 72e5).toISOString().replace(/[-:]|\.\d+Z/g, ''), z = new Date(Date.parse(g.d + 'T00:00Z') + 864e5).toISOString().slice(0, 10).replace(/-/g, ''); return 'https://calendar.google.com/calendar/render?' + new URLSearchParams({ action: 'TEMPLATE', text: `러버덕스 vs ${g.opp}`, dates: t ? `${a}T${g.t.replace(':', '')}00/${e}` : `${a}/${z}`, ctz: 'Asia/Seoul', location: g.place || '', details: [g.league, `참석 투표 ${span(win(g))}`, location.origin + '/'].filter(Boolean).join('\n') }); };
+const sheetData = next => { const gs = next.filter(x => !x.poll), n = l => gs.filter(g => lgOf(g.league) === l).length, ls = [...new Set(gs.map(g => lgOf(g.league)))].filter(Boolean), a = next[0].d, z = next.at(-1).d, meet = next.length - gs.length; return { today: today(), title: '다가오는 일정', sub: [a === z ? wd(a) : `${wd(a)} ~ ${wd(z)}`, gs.length && `${gs.length}경기${ls.length > 1 ? ` (${ls.map(l => `${l} ${n(l)}`).join(', ')})` : ''}`, meet && `모임 ${meet}건`].filter(Boolean).join(' · '), rows: next.map(x => x.poll ? { d: x.d, t: x.t, name: x.name, info: [pkn(x), x.pl].filter(Boolean).join(' · '), vote: '', poll: 1 } : { d: x.d, t: x.t || '', name: 'vs ' + x.opp, info: [x.league, x.place].filter(Boolean).join(' · ') || '장소 미정', vote: `투표 ${span(win(x))}` }) }; };
+// 일정이 바뀌면 그림도 다시 그린다
+function sheetFor(next) {
+  const d = sheetData(next), key = JSON.stringify(d); if (S.sh?.key === key || S.shing === key) return; S.shing = key;
+  Sheet.draw(d).then(b => { if (S.shing !== key) return; if (S.sh) URL.revokeObjectURL(S.sh.url); S.sh = { key, url: URL.createObjectURL(b), file: new File([b], `러버덕스_일정_${today()}.png`, { type: 'image/png' }) }; }).catch(() => { if (S.shing === key) S.sh = { key, err: 1 }; }).finally(() => { if (S.shing === key) S.shing = ''; paint(true); });
+}
+function calTools(next, up) {
+  const kk = Push.kakao, dev = S.seg.dev ||= Push.ios ? 'ios' : /Android/i.test(navigator.userAgent) ? 'and' : 'pc', tab = (k, t) => h`<button data-a="cx" data-v="${k}" aria-pressed="${S.cx === k}">${t}</button>`, bar = h`<div class="row bt3">${next.length > 0 && tab('img', '한 장 일정표')}${tab('cal', '내 캘린더에 넣기')}</div>`;
+  if (S.cx === 'img' && next.length) {
+    setTimeout(() => sheetFor(next)); const x = S.sh, can = x?.file && navigator.canShare?.({ files: [x.file] });
+    return h`${bar}<div class="calx">${x?.err ? h`<p class="warn">그림을 만들지 못했어요. 화면을 새로 열어 다시 눌러 주세요.</p>` : x ? h`<img class="shimg" src="${x.url}" alt="러버덕스 다가오는 일정 한 장"><div class="row">${can && h`<button class="pri grow" data-a="shshare">단톡방에 공유</button>`}<button class="${can ? '' : 'pri '}grow" data-a="shsave">이미지 저장</button></div><p class="sub">${kk ? '카카오톡 안에서 저장이 안 되면 그림을 길게 눌러 저장하거나 ' : '저장이 안 되면 그림을 길게 눌러 저장해 주세요.'}${kk && h`<button data-a="calout">다른 브라우저로 열기</button>`}</p>` : h`<p class="sub">일정표를 그리고 있어요.</p>`}</div>`;
+  }
+  if (S.cx !== 'cal') return bar;
+  const body = {
+    ios: () => h`<p>한 번 연결해 두면 날짜나 시간이 바뀌어도 캘린더가 저절로 따라와요.</p>${kk ? h`<p class="warn">카카오톡 안에서는 연결이 안 될 수 있어요.</p><button class="pri" data-a="calout">다른 브라우저로 열기</button>` : h`<div class="lnks"><a class="lnk pri" href="${calUrl('webcal')}">아이폰 캘린더에 연결</a></div><p class="sub">창이 뜨면 '구독'을 눌러 주세요. 그만 볼 때는 캘린더 앱에서 '러버덕스' 캘린더의 구독을 취소하면 돼요.</p>`}`,
+    and: () => h`<h3>컴퓨터에서 한 번만 연결하기</h3><p>구글 캘린더는 휴대폰에서 새 캘린더를 연결할 수 없어요. 아래 주소를 컴퓨터에서 열어 한 번만 추가하면, 그다음부터는 휴대폰에도 나오고 바뀐 일정도 저절로 따라와요.</p><button class="pri" data-a="calcopy" data-v="g">연결 주소 복사</button>${up.length > 0 && h`<h3>휴대폰에 바로 넣기</h3><p class="sub">경기마다 누르면 들어가요. 바로 넣은 일정은 나중에 바뀌어도 따라가지 않아요.</p><div class="chk">${up.map(g => h`<div><span><b>${wd(g.d)} ${g.t}</b><small>vs ${g.opp}</small></span><a class="lnk" href="${gadd(g)}" target="_blank" rel="noopener">넣기</a></div>`)}</div>`}`,
+    pc: () => h`<p>한 번 연결해 두면 날짜나 시간이 바뀌어도 캘린더가 저절로 따라와요. 같은 구글 계정을 쓰는 휴대폰에도 나와요.</p><div class="lnks"><a class="lnk pri" href="${gcid()}" target="_blank" rel="noopener">구글 캘린더에 연결</a><button data-a="calcopy" data-v="u">주소 복사</button></div><p class="sub">창이 안 뜨면 구글 캘린더 왼쪽의 '다른 캘린더' 옆 +를 누르고 'URL로 추가'에 복사한 주소를 붙여 넣으세요.</p>`
+  }[dev];
+  return h`${bar}<div class="calx">${seg('dev', [['ios', '아이폰'], ['and', '안드로이드'], ['pc', '컴퓨터']])}${body()}${dev !== 'ios' && h`<p class="sub">구글은 바뀐 일정이 하루쯤 늦게 나올 수 있어요.</p>`}<p class="sub">경기만 들어가고 모임은 들어가지 않아요.</p></div>`;
+}
 function vCal() {
   const up = games().filter(g => !g.ex && g.d >= today() && (g.us == null || g.us === '')), all = grpGames(), on = all.length && S.seg.cal === 'all' ? 'all' : 'us'; S.seg.cal = on;
   const head = h`${all.length > 0 && seg('cal', [['us', '우리 팀'], ['all', '같은 조 전체']])}`, at = D.base.sched?.at, foot = at && h`<p class="sub">게임원 일정은 ${md(at)}에 확인했어요.</p>`;
@@ -627,7 +650,7 @@ function vCal() {
     const past = ourPast(), ys = [...new Set(past.map(x => x.y))].sort().reverse(), y = ys.includes(S.cy) ? S.cy : ys[0], P = past.filter(x => x.y === y), n = k => P.filter(x => x.r === k).length;
     const meet = polls().filter(x => x.d && x.d >= today()).map(x => ({ ...x, poll: 1, t: x.tm || '', name: x.t })), next = [...up, ...meet].sort((a, b) => (a.d + a.t).localeCompare(b.d + b.t));
     const mrow = x => { const a = ME.p ? psay(x, ans(x, ME.p)) : ''; return h`<button data-a="pgo" data-v="${x.id}">${cday(x)}<span class="cal-m"><b>${x.name}</b><small>${[pkn(x), x.pl].filter(Boolean).join(' · ')}</small><small>${a ? `내 답 ${a} · ` : ''}투표 ${pend(x) ? '마감' : `${wd(x.z)}까지`}</small></span><span class="cal-s"><b>${dday(x.d)}</b><small>${pend(x) ? '투표 마감' : '투표 중'}</small></span></button>`; };
-    return h`${head}<div class="g2"><section class="stk"><h2>다가오는 일정 ${next.length}</h2>${next.length ? h`<div class="cal">${next.map(g => { if (g.poll) return mrow(g); const w = win(g), v = ME.p && vote(g.id, ME.p); return h`<button data-a="calgo" data-v="${g.id}">${cday(g)}<span class="cal-m"><b>${g.opp}</b><small>${[g.league, g.place].filter(Boolean).join(' · ') || '장소 미정'}</small><small>${v ? `내 답 ${VT[v.v]} · ` : ''}투표 ${span(w)}</small></span><span class="cal-s"><b>${dday(g.d)}</b><small>${{ pre: '투표 전', on: '투표 중', end: '투표 마감' }[w.st]}</small></span></button>`; })}</div>` : h`<div class="emp0">예정된 일정이 없어요.</div>`}${foot}</section>
+    return h`${head}<div class="g2"><section class="stk"><h2>다가오는 일정 ${next.length}</h2>${calTools(next, up)}${next.length ? h`<div class="cal">${next.map(g => { if (g.poll) return mrow(g); const w = win(g), v = ME.p && vote(g.id, ME.p); return h`<button data-a="calgo" data-v="${g.id}">${cday(g)}<span class="cal-m"><b>${g.opp}</b><small>${[g.league, g.place].filter(Boolean).join(' · ') || '장소 미정'}</small><small>${v ? `내 답 ${VT[v.v]} · ` : ''}투표 ${span(w)}</small></span><span class="cal-s"><b>${dday(g.d)}</b><small>${{ pre: '투표 전', on: '투표 중', end: '투표 마감' }[w.st]}</small></span></button>`; })}</div>` : h`<div class="emp0">예정된 일정이 없어요.</div>`}${foot}</section>
     <section class="stk"><div class="row sp"><h2 class="grow">지난 경기</h2>${ys.length > 0 && h`<select id="cy" data-go="cy" aria-label="연도">${ys.map(k => h`<option value="${k}" ${k === y ? 'selected' : ''}>${k}년</option>`)}</select>`}</div>${P.length ? h`<p class="sub">${P.length}경기 ${n('승')}승 ${n('패')}패 ${n('무')}무</p><div class="cal past">${P.map(x => h`<div>${cday(x)}<span class="cal-m"><b>${x.opp}</b><small>${x.league}</small></span><span class="cal-s"><b class="${x.r === '승' ? 'good' : ''}">${x.r ? `${x.r} ${mark(x.st) === '기권' ? '' : `${x.us}:${x.them}`}` : '결과 입력 전'}</b><small>${mark(x.st)}</small></span></div>`)}</div>` : h`<div class="emp0">아직 지난 경기가 없어요.</div>`}</section></div>`;
   }
   const line = x => { const t = n => same(n, US) ? h`<u>${n}</u>` : n; return h`<div>${cday(x)}<span class="cal-m"><b>${t(x.a)} : ${t(x.b)}</b><small>${[lgOf(x.league), x.place].filter(Boolean).join(' · ')}</small></span><span class="cal-s"><b>${x.as === '' ? x.d < today() ? '결과 전' : dday(x.d) : mark(x.st) === '기권' ? `${x.st === '기권1' ? x.a : x.b} 승` : `${x.as}:${x.bs}`}</b><small>${mark(x.st)}</small></span></div>`; };
@@ -1170,7 +1193,14 @@ const A = {
     if (sc.length) await keepSched(sc, today());
     toast(ok < gs.length ? `${gs.length}경기 중 ${ok}경기만 저장했어요.` : [ok && `박스스코어 ${ok}경기`, sc.length && `일정 ${sc.length}개`].filter(Boolean).join(', ') + ' 저장했어요.');
   },
-  async sapply() { const nw = fresh(), au = D.base.auto; if (!nw.length) return; const all = readRows(au.rows), n = plan(nw, all).length; await keepSched(nw, au.ok, all); if (await save('base/auto', { ...au, rows: '' })) toast(n ? `우리 경기 ${n}건을 반영했어요.` : '일정을 반영했어요.'); },
+  async sapply() { const nw = fresh(), au = D.base.auto; if (!nw.length) return; const all = readRows(au.rows), pl = plan(nw, all), n = pl.length, tell = pl.filter(p => p.k !== 'off' && p.g.us === '' && p.g.d >= today()); await keepSched(nw, au.ok, all); if (!await save('base/auto', { ...au, rows: '' })) return; toast(n ? `우리 경기 ${n}건을 반영했어요.` : '일정을 반영했어요.'); if (!tell.length) return;
+    const p = tell[0]; S.ask = tell.length === 1 && p.k !== 'add' ? { kind: 'move', g: { ...p.g, place: p.g.place || p.x.place }, was: { d: p.x.d, t: p.x.t, opp: p.x.opp, place: p.x.place } } : { kind: 'plan', add: tell.filter(y => y.k === 'add').length, list: tell.map(y => y.k === 'add' ? `${wd(y.g.d)} ${y.g.t} ${y.g.opp}` : planSay(y)) }; paint(true); scrollTo(0, 0);
+  },
+  cx(v) { S.cx = S.cx === v ? '' : v; paint(true); }, calimg() { A.tab('cal'); S.seg.cal = 'us'; S.cx = 'img'; paint(true); },
+  async shshare() { try { await navigator.share({ files: [S.sh.file] }); } catch (e) { if (e.name !== 'AbortError') toast('공유하지 못했어요. 이미지를 저장해서 올려 주세요.'); } },
+  shsave() { const a = document.createElement('a'); a.href = S.sh.url; a.download = S.sh.file.name; document.body.append(a); a.click(); a.remove(); toast('이미지를 저장했어요.'); },
+  calout() { Push.out('/#team-cal'); },
+  calcopy(v) { const u = v === 'g' ? gcid() : calUrl('https'); navigator.clipboard.writeText(u).then(() => toast(v === 'g' ? '복사했어요. 카카오톡 나에게 보내서 컴퓨터에서 열어 주세요.' : '주소를 복사했어요.')).catch(() => { $('#dt').textContent = '캘린더 주소'; $('#dx').value = u; $('#dlg').showModal(); }); },
   gol() { S.gol = !S.gol; },
   async gorun() {
     if (S.going) return; S.going = true; paint(true);

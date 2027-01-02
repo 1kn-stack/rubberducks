@@ -21,7 +21,7 @@
   const P = {
     // on 켜짐, off 켤 수 있음, kakao 카카오톡 안, home 아이폰이라 홈 화면에 추가해야 함, deny 막아 둠, no 안 되는 브라우저, '' 아직 모름
     st: () => !ready ? '' : kakao ? 'kakao' : !can ? ios && !alone ? 'home' : 'no' : Notification.permission === 'denied' ? 'deny' : sub ? 'on' : 'off',
-    ios, call,
+    ios, kakao, call,
     async init(tok, cb) {
       token = tok; tell = cb; if (ready) return;
       try {
@@ -39,7 +39,7 @@
     async off() { const e = sub?.endpoint; await sub?.unsubscribe(); sub = null; tell(); if (e) await call({ do: 'off', e }); },
     test: () => call({ do: 'test' }),
     // 카카오톡 안의 창을 벗어나 휴대폰의 기본 브라우저로 연다
-    out() { location.href = 'kakaotalk://web/openExternal?url=' + encodeURIComponent(location.origin + '/'); }
+    out(p = '/') { location.href = 'kakaotalk://web/openExternal?url=' + encodeURIComponent(location.origin + p); }
   };
   root.Push = P;
 })(window);

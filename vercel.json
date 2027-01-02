@@ -1,6 +1,7 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "regions": ["icn1"],
+  "rewrites": [{"source": "/rubberducks.ics", "destination": "/api/cal"}],
   "functions": {"api/schedule.js": {"maxDuration": 300}},
   "crons": [
     {"path": "/api/schedule", "schedule": "0 21 * * 0,2"},
