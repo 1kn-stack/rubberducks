@@ -1,71 +1,72 @@
-// 매주 월요일 새벽에 게임원 일정표를 읽어 base/auto에 넣는다. 앱에서 운영진이 확인하고 눌러야 우리 경기에 반영된다.
-// 처음에는 꺼져 있다. 게임원의 허락을 받은 뒤 환경 변수 두 개를 넣으면 켜진다.
-//   CRON_SECRET             아무 긴 글자. Vercel이 예약 실행 때 함께 보내서, 다른 사람이 이 주소를 눌러도 돌지 않는다
-//   GAMEONE_SCHEDULE_URLS   일정표 화면 주소. 리그가 둘이면 빈칸으로 나눠 두 개. 우리 팀 것만 읽으려면 뒤에 &club_idx=36022
-const https = require('https');
-const { env, equal, patchDoc } = require('./_lib');
-const { parseSchedule } = require('./_boxscore');
+// 게임원 일정과 박스스코어를 매주 월요일과 수요일 아침에 읽어 앱에 넣는다. 읽는 방법은 _gameone.js에 있다.
+//   GET                 Vercel이 월·수 아침 6시대(한국)에 부른다(vercel.json). 따로 넣을 환경 변수는 없다
+//   POST { do: 'run' }  운영진이 앱에서 '지금 확인'을 눌렀을 때
+// 바로 들어가는 것: 다른 팀 일정과 결과, 우리 경기 결과, 최근 한 달 박스스코어(새 기록과 게임원에서 고친 기록)
+// 확인 뒤 들어가는 것: 아직 안 치른 우리 경기의 추가, 날짜·시간·구장 변경. base/auto에 두고 운영진이 앱에서 '반영하기'를 눌러야 한다(투표 기간이 함께 바뀌어서다)
+const crypto = require('crypto');
+const { env, equal, readDocs, readDoc, writeDocs, patchDoc, claimDoc, whoIs } = require('./_lib');
+const { SK, readRows, writeRows, mergeRows, norm, same, pair, shift, planOurs, planSay } = require('./_boxscore');
+const Go = require('./_gameone'), N = require('./_notify');
 
-const KEYS = ['d', 't', 'div', 'place', 'league', 'a', 'as', 'b', 'bs', 'st'], BOT = 'RubberDucksSchedule', MAX = 4;
-// 일정표는 화면 안쪽 틀(content)에 들어 있다. 바깥 주소를 넣어도 안쪽 주소로 바꿔 읽는다
-const inner = u => u.replace(/\/league\/schedule\/(schedule|result|all)(?=\?|$)/, '/league/schedule/content/$1');
-// 게임원 서버는 짧은 DH 키를 쓰는 옛 암호 방식을 골라서 그냥 접속하면 DH_KEY_TOO_SMALL로 끊긴다(12/29 파이썬으로 확인).
-// 크롬처럼 그 방식만 빼고 연결한다. 인증서 확인은 그대로 한다
-const CIPHERS = 'TLS_AES_128_GCM_SHA256:TLS_AES_256_GCM_SHA384:TLS_CHACHA20_POLY1305_SHA256:ECDHE+AESGCM:ECDHE+CHACHA20:ECDHE+AES:kRSA+AESGCM:kRSA+AES';
-const open = (url, headers) => new Promise((ok, no) => {
-  const q = https.get(url, { headers, ciphers: CIPHERS, signal: AbortSignal.timeout(15000) }, r => { let b = ''; r.setEncoding('utf8'); r.on('data', x => b += x); r.on('end', () => ok({ status: r.statusCode, text: b })); r.on('error', no); });
-  q.on('error', no);
-});
-const wait = ms => new Promise(f => setTimeout(f, ms));
+const US = Go.US, KEEP = 40, line = x => SK.map(k => String(x[k] ?? '').replace(/[\t\n]/g, ' ')).join('\t'), ours = x => same(x.a, US) || same(x.b, US), json = (s, z) => { try { return JSON.parse(s) || z; } catch { return z; } };
+const score = b => `${b.teams[0].name} ${b.teams[0].r}:${b.teams[1].r} ${b.teams[1].name}`;
+const say2 = e => /Abort|Timeout/.test(e.name) ? '게임원 응답이 너무 늦어요' : e.code ? '게임원에 연결하지 못했어요 (' + e.code + ')' : e.message;
 
-// 화면에 보이는 글만 한 줄에 하나씩. '게임원 담기' 버튼이 만드는 글과 같은 모양이다
-function lines(html) {
-  const ent = { amp: '&', lt: '<', gt: '>', quot: '"', nbsp: ' ', '#39': "'" };
-  return html.replace(/<!--[\s\S]*?-->/g, '').replace(/<(script|style|noscript|template)\b[\s\S]*?<\/\1\s*>/gi, '').replace(/<[^>]*>/g, '\n')
-    .replace(/&(#x[\da-f]+|#\d+|\w+);/gi, (m, k) => ent[k] ?? (/^#x/i.test(k) ? String.fromCodePoint(parseInt(k.slice(2), 16)) : k[0] === '#' ? String.fromCodePoint(+k.slice(1)) : m))
-    .split('\n').map(x => x.replace(/\s+/g, ' ').trim()).filter(Boolean);
+// 한 바퀴 읽고, 무엇을 저장할지 정한다. dry면 저장하지 않는다
+async function run({ now, host, days, dry, get, pause }) {
+  const today = N.kst(now), r = await Go.collect({ today, host, days, get, pause, need: async ds => Object.assign({}, ...await Promise.all(ds.map(d => readDocs('box', 'd', d)))) });
+  const [sc, au, pe, gs] = await Promise.all([readDoc('base/sched'), readDoc('base/auto'), readDoc('base/peers'), readDocs('games')]), docs = {};
+  const old = readRows(sc?.rows), had = new Set(old.map(line)), G = Object.entries(gs).map(([id, g]) => ({ id, ...g })).filter(g => !g.ex);
+  // 플레이오프는 정규 순위에 섞이지 않게 부문 이름에 표시하고, 앞으로 치를 경기만 일정에 넣는다(치른 경기는 박스스코어로 센다)
+  const play = r.play.map(x => ({ ...x, div: x.div + ' 플레이오프' })).filter(x => x.as === '' && x.d >= today || old.some(y => y.d === x.d && y.div === x.div && pair(y, x.a, x.b))), all = [...r.rows, ...play];
+  const wait = planOurs(all.filter(x => x.as === '' && x.d >= today && !had.has(line(x))), all, { us: US, G, today, skip: () => false }), keyOf = (d, opp) => d + '|' + norm(opp), hold = new Set(wait.map(p => keyOf(p.g.d, p.g.opp))), held = x => x.as === '' && ours(x) && hold.has(keyOf(x.d, same(x.a, US) ? x.b : x.a));
+  const rows = writeRows(mergeRows(old, all.filter(x => !held(x)), all)), fresh = all.filter(x => !held(x) && !had.has(line(x))).length;
+  if (rows !== writeRows(old)) docs['base/sched'] = { at: today, rows }; else if (sc) docs['base/sched'] = { ...sc, at: today };
+  // 우리 경기 결과: 앱의 경기 목록에 있는데 점수가 비었거나 게임원과 다르면 맞춘다
+  const results = [];
+  for (const x of [...r.rows, ...r.play]) {
+    if (!ours(x) || x.as === '' || x.bs === '' || x.d < shift(today, -(days || Go.DAYS)) || x.d > today) continue; const i = same(x.a, US), us = +(i ? x.as : x.bs), them = +(i ? x.bs : x.as), opp = i ? x.b : x.a, g = G.find(y => y.d === x.d && same(y.opp, opp) && (y.t === x.t || G.filter(z => z.d === x.d && same(z.opp, opp)).length < 2));
+    if (!g || g.us !== '' && g.us != null && +g.us === us && +g.them === them) continue; const { id, ...o } = g; docs['games/' + id] = { ...o, us, them, place: o.place || x.place || '' }; results.push(`${opp}전 ${us}:${them}`);
+  }
+  // 같은 조 명단: 새 시즌이나 새 부문이면 더하고, 새로 들어온 팀도 더한다
+  const peers = json(pe?.json, []), before = JSON.stringify(peers);
+  for (const p of r.peers) { const q = peers.find(x => x.season === p.season && x.league === p.league && x.div.split(', ').includes(p.div)); if (!q) peers.push({ ...p, teams: [...p.teams].sort((a, b) => a.localeCompare(b, 'ko')) }); else p.teams.forEach(t => q.teams.some(z => same(z, t)) || q.teams.push(t)); }
+  if (JSON.stringify(peers) !== before) docs['base/peers'] = { json: JSON.stringify(peers), at: today };
+  const put = r.box.filter(b => b.k !== 'same'); put.forEach(b => docs['box/' + b.id] = b.doc);
+  const mine = b => b.doc.teams.some(t => same(t.name, US)), log = [...put.map(b => ({ at: today, k: b.k, d: b.doc.d, t: score(b.doc), us: mine(b), diff: b.diff.slice(0, 12), more: Math.max(0, b.diff.length - 12) })), ...json(au?.log, [])].slice(0, KEEP), lines = wait.map(planSay);
+  const sum = { rows: r.rows.length, fresh, box: r.box.length, add: put.filter(b => b.k === 'new').length, fix: put.filter(b => b.k === 'fix').length, left: r.left, skip: r.skip, results, ms: r.log.ms, pages: r.log.pages, bad: r.log.bad };
+  docs['base/auto'] = { at: today, ok: today, err: '', rows: wait.length ? writeRows(all.filter(ours)) : '', wait: lines.join('\n'), log: JSON.stringify(log), sum: JSON.stringify(sum) };
+  if (!dry) await writeDocs(docs);
+  const was = (au?.wait || '').split('\n'); return { sum, lines, news: lines.filter(x => !was.includes(x)), fixed: put.filter(b => b.k === 'fix' && mine(b)), put, docs, box: r.box, old };
 }
 
-// robots.txt에서 우리 이름이나 *에 해당하는 규칙을 찾아, 가장 길게 맞는 규칙을 따른다
-function allowed(robots, path) {
-  const groups = []; let g = null, names = false;
-  for (const raw of robots.split(/\r?\n/)) {
-    const m = raw.replace(/#.*/, '').match(/^\s*([\w-]+)\s*:\s*(.*?)\s*$/); if (!m) continue; const k = m[1].toLowerCase();
-    if (k === 'user-agent') { if (!names) groups.push(g = { who: [], rules: [] }); g.who.push(m[2].toLowerCase()); names = true; }
-    else { names = false; if (g && (k === 'allow' || k === 'disallow') && m[2]) g.rules.push([k === 'allow', m[2]]); }
-  }
-  const me = groups.filter(x => x.who.some(w => w !== '*' && BOT.toLowerCase().includes(w))), use = me.length ? me : groups.filter(x => x.who.includes('*'));
-  const hit = use.flatMap(x => x.rules).filter(([, p]) => new RegExp('^' + p.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\\\$$/, '$').replace(/\*/g, '.*')).test(path)).sort((a, b) => b[1].length - a[1].length || b[0] - a[0])[0];
-  return !hit || hit[0];
+// 감독에게 아침 8시에 알린다(이 작업은 6시대에 돌아서 바로 보내면 너무 이르다). 예약 알림으로 넣어 두면 notify.js가 보낸다
+async function tell(now, t, b) {
+  const T = N.kst(now), ids = [...new Set(Object.values(await readDocs('members')).filter(m => m.ok === true && m.role === 'head' && m.p).map(m => m.p))]; if (!ids.length) return;
+  await writeDocs({ ['plans/go-' + T + '-' + crypto.randomBytes(3).toString('hex')]: { src: '', t: t.slice(0, N.TMAX), b: b.slice(0, N.BMAX), ids, d: T, h: 8, by: 'gameone', at: now } });
 }
 
 module.exports = async (req, res) => {
   const say = (code, o) => { res.statusCode = code; res.setHeader('Content-Type', 'application/json; charset=utf-8'); res.setHeader('Cache-Control', 'no-store'); res.end(JSON.stringify(o)); };
-  const key = env('CRON_SECRET'), urls = env('GAMEONE_SCHEDULE_URLS').split(/[\s,]+/).filter(Boolean).map(inner);
-  if (!key || !equal(req.headers.authorization || '', 'Bearer ' + key)) return say(401, { ok: false });
-  if (!urls.length) return say(200, { off: true });
-  const at = new Date(Date.now() + 9 * 36e5).toISOString().slice(0, 10); // 한국 날짜
+  const now = module.exports.now(), today = N.kst(now), k = new Date(now + 9 * 36e5), hour = k.getUTCHours(), auto = req.method === 'GET', host = req.headers['x-forwarded-host'] || req.headers.host || '', opt = module.exports.test || {};
   try {
-    if (urls.length > MAX || !urls.every(u => /^https:\/\/(www\.)?gameone\.kr\//.test(u))) throw new Error('일정표 주소를 확인해 주세요');
-    // 누가 읽는지 숨기지 않고, 거절하면 다른 방법을 찾지 않고 멈춘다
-    const host = req.headers['x-forwarded-host'] || req.headers.host || '', get = u => module.exports.open(u, { 'User-Agent': `${BOT}/1.0 (+https://${host})` });
-    const rules = {}, all = [];
-    for (const u of urls) {
-      const { origin, pathname, search } = new URL(u);
-      if (rules[origin] == null) { const r = await get(origin + '/robots.txt'); if (r.status !== 200 && r.status !== 404) throw new Error('게임원이 접속을 받지 않았어요 (' + r.status + ')'); rules[origin] = r.status === 200 ? r.text : ''; }
-      if (!allowed(rules[origin], pathname + search)) throw new Error('게임원이 자동 확인을 막아 둔 화면이에요');
-      await wait(1500);
-      const r = await get(u); if (r.status !== 200) throw new Error('게임원이 접속을 받지 않았어요 (' + r.status + ')');
-      const got = parseSchedule(lines(r.text).join('\n'), at); if (!got.length) throw new Error('일정표에서 경기를 찾지 못했어요');
-      all.push(...got);
+    if (auto) {
+      // CRON_SECRET이 없어도 된다. 누가 이 주소를 눌러도 월·수 아침 6~7시대에, 하루 한 번만 움직인다
+      const key = env('CRON_SECRET'); if (key && !equal(req.headers.authorization || '', 'Bearer ' + key)) return say(401, { ok: false });
+      if (![1, 3].includes(k.getUTCDay()) || ![6, 7].includes(hour) || !await claimDoc('jobs/go-' + today, { at: now })) return say(200, { ok: true, wait: true });
+    } else {
+      if (req.method !== 'POST') return say(405, { ok: false }); const me = await whoIs(req); if (!me?.ok || !['head', 'money'].includes(me.role)) return say(403, { ok: false, err: '운영진만 할 수 있어요' });
+      if (!await claimDoc(`jobs/go-${today}-${Math.floor(now / 3e5)}`, { at: now, by: me.uid })) return say(429, { ok: false, err: '방금 확인했어요. 5분 뒤에 다시 눌러 주세요' });
     }
-    const seen = new Set(), rows = all.map(x => KEYS.map(k => String(x[k] ?? '').replace(/[\t\n]/g, ' ')).join('\t')).filter(x => !seen.has(x) && seen.add(x));
-    await patchDoc('base/auto', { at, ok: at, err: '', rows: rows.join('\n') });
-    say(200, { ok: true, games: rows.length });
+  } catch (e) { console.error('schedule', e.message); return say(500, { ok: false, err: e.message }); }
+  try {
+    const r = await run({ now, host, ...opt });
+    if (auto && r.news.length) await tell(now, '게임원 일정이 바뀌었어요', r.news.slice(0, 4).join('\n') + '\n앱에서 확인하고 반영해 주세요.').catch(e => console.error('알림', e.message));
+    if (auto && r.fixed.length) await tell(now, '게임원에서 우리 기록이 고쳐졌어요', r.fixed.map(b => `${score(b.doc)}: ${b.diff.slice(0, 3).join(' / ')}`).join('\n')).catch(e => console.error('알림', e.message));
+    say(200, { ok: true, ...r.sum, wait: r.lines });
   } catch (e) {
-    const err = /Abort|Timeout/.test(e.name) ? '게임원 응답이 너무 늦어요' : e.code ? '게임원에 연결하지 못했어요 (' + e.code + ')' : e.message;
-    try { await patchDoc('base/auto', { at, err }); } catch {}
-    say(200, { ok: false, err });
+    const err = say2(e); console.error('schedule', err); try { await patchDoc('base/auto', { at: today, err }); if (auto) await tell(now, '게임원 기록을 읽지 못했어요', err + '\n수요일이나 다음 월요일에 다시 해 봐요. 급하면 앱에서 지금 확인을 눌러 주세요.'); } catch {}
+    say(auto ? 200 : 502, { ok: false, err });
   }
 };
-Object.assign(module.exports, { lines, allowed, open });
+Object.assign(module.exports, { run, now: () => Date.now() });

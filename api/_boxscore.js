@@ -160,6 +160,9 @@
   // 수집 파일의 박스스코어 한 경기 { d, league, text }
   const fromFile = b => { const g = parseBoxscores(b.text)[0]; if (!g || !/^\d{4}-\d\d-\d\d$/.test(b.d) || b.d.slice(5) !== g.mmdd) return null; g.d = b.d; if (b.league) g.league = b.league; return { id: boxId(g), doc: boxDoc(g) }; };
 
+  // 칸 순서와 상관없이 두 기록을 견줄 때 쓴다
+  const boxKeys = b => [b.d, b.t, b.league, b.div, b.place, !!b.forfeit, b.teams.map(t => [t.name, t.r, t.h, t.e, t.bat, t.pit])];
+
   // 일정표 줄: 탭으로 나눈 글 한 줄이 한 경기
   const SK = ['d', 't', 'div', 'place', 'league', 'a', 'as', 'b', 'bs', 'st'];
   const readRows = r => (r || '').split('\n').filter(Boolean).map(l => { const c = l.split('\t'), o = {}; SK.forEach((k, i) => o[k] = c[i] || ''); return o; });
@@ -170,7 +173,22 @@
   const gone = (d, a, b, all) => { let lo = '9', hi = ''; for (const x of all) { if (x.d < lo) lo = x.d; if (x.d > hi) hi = x.d; } return hi !== '' && d >= shift(lo, -14) && d <= shift(hi, 14) && !all.some(x => x.d === d && pair(x, a, b)); };
   // 같은 경기는 새 내용으로 바꾸고, 시간이나 날짜가 옮겨진 예정 경기는 옛 줄을 지운다
   const mergeRows = (old, add, all = add) => { const m = new Map(), key = x => x.d + x.t + [norm(x.a), norm(x.b)].sort().join('|'); [...old.filter(y => !(y.as === '' && y.bs === '' && add.some(x => x.div === y.div && pair(x, y.a, y.b) && (x.d === y.d || gone(y.d, y.a, y.b, all))))), ...add].forEach(x => m.set(key(x), x)); return [...m.values()]; };
+  // 일정표에서 우리 경기: 추가 / 날짜 변경(아직 안 치른 같은 상대 경기) / 시간·구장·결과가 달라짐(fill) / 취소 표시(off). all은 일정표 전체, sc는 그중 볼 부분
+  // G는 앱의 경기 목록, skip(g)는 경기 목록에 새로 넣지 않을 경기
+  function planOurs(sc, all, { us, G, today, skip }) {
+    const mine = sc.filter(x => same(x.a, us) || same(x.b, us)).map(x => { const i = same(x.a, us); return { st: x.st, g: { d: x.d, t: x.t, opp: i ? x.b : x.a, league: x.league, div: x.div, place: x.place, us: x.as === '' ? '' : +(i ? x.as : x.bs), them: x.bs === '' ? '' : +(i ? x.bs : x.as) } }; }), out = [], moved = new Set();
+    mine.forEach(({ g, st }) => {
+      const x = G.find(y => y.d === g.d && same(y.opp, g.opp)), no = g.us === '', off = no && /취소|연기/.test(st);
+      if (x) { if (off) out.push({ k: 'off', g, x, st }); else if (x.t !== g.t || g.place && x.place !== g.place && (no || !x.place) || !no && (x.us === '' || x.us == null)) out.push({ k: 'fill', g, x }); return; }
+      if (off || no && g.d < today || skip(g)) return;
+      const o = no && G.find(y => (y.us === '' || y.us == null) && same(y.opp, g.opp) && !moved.has(y.id) && gone(y.d, us, y.opp, all)); if (o) moved.add(o.id);
+      out.push(o ? { k: 'move', g, x: o } : { k: 'add', g });
+    });
+    return out;
+  }
+  const mdw = d => `${+d.slice(5, 7)}/${+d.slice(8)}(${'일월화수목금토'[new Date(d + 'T00:00Z').getUTCDay()]})`;
+  const planSay = ({ k, g, x, st }) => k === 'off' ? `${mdw(g.d)} ${g.opp}전이 게임원에 '${st}'로 나와요` : k === 'add' ? `추가 ${mdw(g.d)} ${g.t} ${g.opp}` : k === 'move' ? `날짜 변경 ${mdw(x.d)} → ${mdw(g.d)} ${g.t} ${g.opp}` : `${mdw(g.d)} ${g.opp}: ${[x.t !== g.t && `시간 ${x.t || '없음'} → ${g.t}`, g.place && x.place !== g.place && `구장 ${x.place ? x.place + ' → ' : ''}${g.place}`, g.us !== '' && (x.us === '' || x.us == null) && `결과 ${g.us}:${g.them}`].filter(Boolean).join(', ')}`;
 
-  const all = { parseBoxscores, parseSchedule, XB, XP, norm, same, hash, boxDoc, boxId, fromFile, SK, readRows, writeRows, shift, pair, gone, mergeRows };
+  const all = { parseBoxscores, parseSchedule, XB, XP, norm, same, hash, boxDoc, boxId, fromFile, SK, readRows, writeRows, shift, pair, gone, mergeRows, boxKeys, planOurs, planSay };
   root.Gameone = all; if (typeof module !== 'undefined') module.exports = all;
 })(typeof window !== 'undefined' ? window : globalThis);

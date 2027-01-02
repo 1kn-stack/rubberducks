@@ -1,8 +1,9 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "regions": ["icn1"],
+  "functions": {"api/schedule.js": {"maxDuration": 300}},
   "crons": [
-    {"path": "/api/schedule", "schedule": "0 21 * * 0"},
+    {"path": "/api/schedule", "schedule": "0 21 * * 0,2"},
     {"path": "/api/tick/8", "schedule": "0 23 * * *"},
     {"path": "/api/tick/9", "schedule": "0 0 * * *"},
     {"path": "/api/tick/10", "schedule": "0 1 * * *"},
