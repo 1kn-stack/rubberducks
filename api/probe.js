@@ -5,6 +5,8 @@ const PATHS = {
   sched2: '/league/schedule/content/all?lig_idx=725&club_idx=36022',
   grp: '/league/schedule/content/all?lig_idx=725&season=2026&group_code=170',
   grpk: '/league/schedule/content/all?lig_idx=733&season=2026&group_code=182',
+  poo: '/league/schedule/playoff?lig_idx=733',
+  po: '/league/schedule/content/playoff?lig_idx=733&season=2026',
   menu: '/league/schedule/all?lig_idx=733',
   box: '/league/schedule/content/boxscore?game_idx=1726853&lig_idx=733'
 };
@@ -21,7 +23,8 @@ module.exports = async (req, res) => {
     const head = { robots: r0.status, ok, status: r.status, ms: Date.now() - t0, bytes: r.text.length, games: k === 'box' ? undefined : parseSchedule(S.lines(r.text).join('\n'), '2027-01-02').length };
     const links = [...new Set((r.text.match(/["'(][^"'()]*(?:game_idx|boxscore|page=)[^"'()]*["')]|(?:onclick|href)="[^"]*\d{6,}[^"]*"/gi) || []).map(hide))].slice(0, 12), forms = (h.match(/<select[\s\S]*?<\/select>|<input[^>]*>|<form[^>]*>/gi) || []).join('\n').slice(0, 5000);
     const a = +(q.get('a') || 0), body = h.slice(Math.max(0, h.search(q.get('from') === 't' ? /<table/i : /<body/i)));
-    if (k === 'menu') return say(200, JSON.stringify(head) + '\n\n' + [...new Set([...r.text.matchAll(/<(?:a|iframe)\b[^>]*(?:href|src)="([^"]*\/league\/[^"]*)"[^>]*>([\s\S]*?)<\//gi)].map(m => m[1] + '  ' + m[2].replace(/<[^>]*>|\s+/g, ' ').trim().slice(0, 30)))].join('\n'));
+    if (k === 'po') return say(200, JSON.stringify(head) + '\n\n' + (h.match(/<select[\s\S]*?<\/select>/g) || []).join('\n') + '\n\n' + h.slice(h.search(/<body/i)).replace(/<img[^>]*>|style="[^"]*"/g, '').slice(+(q.get('a') || 0)).slice(0, 14000));
+    if (k === 'menu' || k === 'poo') return say(200, JSON.stringify(head) + '\n\n' + [...new Set([...r.text.matchAll(/<(?:a|iframe)\b[^>]*(?:href|src)="([^"]*\/league\/[^"]*)"[^>]*>([\s\S]*?)<\//gi)].map(m => m[1] + '  ' + m[2].replace(/<[^>]*>|\s+/g, ' ').trim().slice(0, 30)))].join('\n'));
     if (q.get('from') === 'p') { const i = h.indexOf('이닝'), j = h.lastIndexOf('<table', i); return say(200, JSON.stringify(head) + '\n\n' + hide(h.slice(j, j + 7000)).replace(/(?<=<\/?)가/g, '')); }
     if (k.startsWith('grp')) return say(200, JSON.stringify(head) + '\n\n' + [...h.matchAll(/<tr>\s*<td>([\s\S]*?)<\/tr>/gi)].map(m => m[1].replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ') + ' #' + (m[1].match(/game_idx=(\d+)/) || [])[1] + ' ' + (m[1].match(/simbtn[^"]*/) || [''])[0]).join('\n') + '\n\n' + (h.match(/<ol class="page">[\s\S]*?<\/ol>/) || [''])[0] + '\n' + (h.match(/<select name="group_code"[\s\S]*?<\/select>/) || [''])[0]);
     say(200, JSON.stringify(head) + '\n\n' + links.join('\n') + '\n\n' + forms + '\n\n' + hide(body).slice(a, a + 12000));
